@@ -5,6 +5,7 @@ import dev.cjomaa.hww.hardware.controllers.VelocityControlAlgorithm;
 import dev.cjomaa.hww.hardware.filters.SlewRateLimiter;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.function.DoubleConsumer;
 import java.util.function.DoubleSupplier;
 import java.util.function.LongSupplier;
@@ -61,8 +62,15 @@ public final class VelocityControl implements Updatable {
 
     /** Sets the speed to hold, in mechanism units. */
     public void setTarget(double target) {
+        if (!Double.isFinite(target)) {
+            throw new IllegalArgumentException("Target must be finite, got " + target);
+        }
         if (!hasTarget && ramp != null) {
-            ramp.reset(getVelocity());
+            double velocity = getVelocity();
+            ramp.reset(Double.isFinite(velocity) ? velocity : 0);
+            command = ramp.getOutput();
+        } else if (ramp == null) {
+            command = target;
         }
         this.target = target;
         this.hasTarget = true;
@@ -151,7 +159,8 @@ public final class VelocityControl implements Updatable {
         enabled = true;
         controller.reset();
         if (ramp != null) {
-            ramp.reset(getVelocity());
+            double velocity = getVelocity();
+            ramp.reset(Double.isFinite(velocity) ? velocity : 0);
         }
     }
 
@@ -219,8 +228,10 @@ public final class VelocityControl implements Updatable {
          * {@code Gearing.encoder(28).rpmPerTick()} converts ticks per second to RPM for a 28-tick encoder.
          */
         public Builder unitsPerTick(double unitsPerTick) {
-            if (unitsPerTick == 0 || Double.isNaN(unitsPerTick)) {
-                throw new IllegalArgumentException("unitsPerTick must be non-zero");
+            if (!Double.isFinite(unitsPerTick) || !(unitsPerTick > 0)) {
+                throw new IllegalArgumentException(
+                        "unitsPerTick must be positive and finite, not " + unitsPerTick
+                                + ". Reverse the motor or encoder direction instead.");
             }
             this.unitsPerTick = unitsPerTick;
             return this;
@@ -228,7 +239,7 @@ public final class VelocityControl implements Updatable {
 
         /** The algorithm that turns target and speed into power, e.g. a {@code VelocityPID}. Required. */
         public Builder controller(VelocityControlAlgorithm controller) {
-            this.controller = controller;
+            this.controller = Objects.requireNonNull(controller, "controller");
             return this;
         }
 
@@ -242,8 +253,8 @@ public final class VelocityControl implements Updatable {
          * speed that flickers between them stays within tolerance.
          */
         public Builder tolerance(double tolerance) {
-            if (!(tolerance >= 0)) {
-                throw new IllegalArgumentException("tolerance must be 0 or more");
+            if (!Double.isFinite(tolerance) || !(tolerance >= 0)) {
+                throw new IllegalArgumentException("tolerance must be finite and 0 or more, not " + tolerance);
             }
             this.tolerance = tolerance;
             return this;
@@ -251,8 +262,9 @@ public final class VelocityControl implements Updatable {
 
         /** Limits the rate of change of the speed setpoint in both directions, in speed units per second. */
         public Builder maxAcceleration(double maxAcceleration) {
-            if (!(maxAcceleration > 0)) {
-                throw new IllegalArgumentException("maxAcceleration must be positive");
+            if (!Double.isFinite(maxAcceleration) || !(maxAcceleration > 0)) {
+                throw new IllegalArgumentException(
+                        "maxAcceleration must be positive and finite, not " + maxAcceleration);
             }
             this.maxAcceleration = maxAcceleration;
             return this;

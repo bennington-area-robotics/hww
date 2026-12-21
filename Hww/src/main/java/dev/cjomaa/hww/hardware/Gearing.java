@@ -4,6 +4,7 @@ import androidx.annotation.NonNull;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 
 import java.util.Locale;
+import java.util.Objects;
 
 /**
  * Converts encoder ticks to mechanism units. Start with the motor or encoder, then add the
@@ -86,6 +87,7 @@ public final class Gearing {
      */
     public Linear spool(double diameter, DistanceUnit unit) {
         requirePositive(diameter, "diameter");
+        Objects.requireNonNull(unit, "unit");
         return new Linear(ticksPerRevolution, unit.toInches(Math.PI * diameter));
     }
 
@@ -101,12 +103,14 @@ public final class Gearing {
     public Linear pulley(double teeth, double pitch, DistanceUnit unit) {
         requirePositive(teeth, "teeth");
         requirePositive(pitch, "pitch");
+        Objects.requireNonNull(unit, "unit");
         return new Linear(ticksPerRevolution, unit.toInches(teeth * pitch));
     }
 
     /** Sets linear travel per output revolution, such as the lead of a screw. */
     public Linear distancePerRevolution(double distance, DistanceUnit unit) {
         requirePositive(distance, "distance");
+        Objects.requireNonNull(unit, "unit");
         return new Linear(ticksPerRevolution, unit.toInches(distance));
     }
 
@@ -134,6 +138,7 @@ public final class Gearing {
 
         /** @return distance moved per tick; distance per second per tick/second for velocity. */
         public double distancePerTick(DistanceUnit unit) {
+            Objects.requireNonNull(unit, "unit");
             return unit.fromInches(inchesPerRevolution / ticksPerRevolution);
         }
 

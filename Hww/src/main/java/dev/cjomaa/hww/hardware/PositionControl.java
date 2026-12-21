@@ -1,10 +1,12 @@
 package dev.cjomaa.hww.hardware;
 
 import dev.cjomaa.hww.commands.Command;
+import dev.cjomaa.hww.hardware.controllers.PID;
 import dev.cjomaa.hww.hardware.controllers.PositionControlAlgorithm;
 import dev.cjomaa.hww.hardware.controllers.TrapezoidProfile;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.function.DoubleConsumer;
 import java.util.function.DoubleSupplier;
 import java.util.function.DoubleUnaryOperator;
@@ -66,6 +68,7 @@ public final class PositionControl implements Updatable {
     private double target;
     private TrapezoidProfile profile;
     private long profileStartNanos;
+    private boolean profileClockStarted;
     private double profileShift;
     private double power;
 
@@ -100,6 +103,9 @@ public final class PositionControl implements Updatable {
      * the previous target starts a new move.
      */
     public void setTarget(double target) {
+        if (!Double.isFinite(target)) {
+            throw new IllegalArgumentException("Target must be finite, got " + target);
+        }
         if (hasTarget && target == requested) {
             return;
         }
@@ -111,11 +117,13 @@ public final class PositionControl implements Updatable {
         this.requested = target;
         this.target = travel.chooseTarget(target, position, hasTarget ? this.target : Double.NaN);
         this.hasTarget = true;
-        if (isProfiled()) {
+        if (isProfiled() && Double.isFinite(position) && Double.isFinite(this.target)) {
             TrapezoidProfile.State start = isProfileRunning()
                     ? currentSetpoint()
                     : new TrapezoidProfile.State(position, 0, 0);
             startProfile(start.getPosition(), start.getVelocity());
+        } else {
+            profile = null;
         }
     }
 
@@ -269,6 +277,9 @@ public final class PositionControl implements Updatable {
      * with {@link Builder#absolute}, where the absolute sensor decides where zero is.
      */
     public void resetPosition(double position) {
+        if (!Double.isFinite(position)) {
+            throw new IllegalArgumentException("Position must be finite, got " + position);
+        }
         if (fused != null) {
             throw new IllegalStateException(
                     "This control takes its position from its absolute sensor; calibrate that sensor's offset instead");
@@ -318,21 +329,50 @@ public final class PositionControl implements Updatable {
             return;
         }
         double position = getPosition();
+        if (!Double.isFinite(position)) {
+            power = 0;
+            output.accept(0);
+            return;
+        }
+        if (!Double.isFinite(target)) {
+            target = travel.chooseTarget(requested, position, Double.NaN);
+            if (!Double.isFinite(target)) {
+                power = 0;
+                output.accept(0);
+                return;
+            }
+            if (isProfiled()) {
+                startProfile(position, 0);
+            }
+        }
         if (travel.isContinuous()) {
             // Re-pick the short way only if the mechanism ended up well over half a turn from the
             // target, and remember it, so sensor noise near half a turn can't flip the direction.
             double anchored = travel.reanchor(target, position);
             if (anchored != target) {
-                profileShift += anchored - target;
-                target = anchored;
+                if (isProfileRunning()) {
+                    target = anchored;
+                    startProfile(position, 0);
+                } else {
+                    profileShift += anchored - target;
+                    target = anchored;
+                }
             }
         }
         double aim = target;
         double feedforward = 0;
         if (isProfiled() && profile != null) {
+            if (!profileClockStarted) {
+                profileStartNanos = clock.getAsLong();
+                profileClockStarted = true;
+            }
             TrapezoidProfile.State setpoint = currentSetpoint();
-            aim = setpoint.getPosition();
-            feedforward = kV.getAsDouble() * setpoint.getVelocity() + kA.getAsDouble() * setpoint.getAcceleration();
+            double limitedAim = travel.limitPosition(setpoint.getPosition());
+            aim = limitedAim;
+            if (limitedAim == setpoint.getPosition()) {
+                feedforward = kV.getAsDouble() * setpoint.getVelocity()
+                        + kA.getAsDouble() * setpoint.getAcceleration();
+            }
         }
         power = BatteryMonitor.compensate(controller.calculate(aim, position) + feedforward,
                 referenceVolts, referenceVolts > 0 ? batteryVolts.getAsDouble() : Double.NaN);
@@ -356,12 +396,12 @@ public final class PositionControl implements Updatable {
 
     private void startProfile(double startPosition, double startVelocity) {
         profile = new TrapezoidProfile(maxVelocity, maxAcceleration, startPosition, startVelocity, target);
-        profileStartNanos = clock.getAsLong();
+        profileClockStarted = false;
         profileShift = 0;
     }
 
     private double elapsedSeconds() {
-        return (clock.getAsLong() - profileStartNanos) / 1e9;
+        return profileClockStarted ? Math.max(0, (clock.getAsLong() - profileStartNanos) / 1e9) : 0;
     }
 
     /**
@@ -421,8 +461,10 @@ public final class PositionControl implements Updatable {
          * {@code Gearing.encoder(28).gearbox(19.2).stage(20, 60).degreesPerTick()}.
          */
         public Builder unitsPerTick(double unitsPerTick) {
-            if (unitsPerTick == 0 || Double.isNaN(unitsPerTick)) {
-                throw new IllegalArgumentException("unitsPerTick must be non-zero");
+            if (!Double.isFinite(unitsPerTick) || !(unitsPerTick > 0)) {
+                throw new IllegalArgumentException(
+                        "unitsPerTick must be positive and finite, not " + unitsPerTick
+                                + ". Reverse the motor or encoder direction instead.");
             }
             this.unitsPerTick = unitsPerTick;
             return this;
@@ -430,13 +472,13 @@ public final class PositionControl implements Updatable {
 
         /** The algorithm that turns target and position into power, e.g. a {@code PID}. Required. */
         public Builder controller(PositionControlAlgorithm controller) {
-            this.controller = controller;
+            this.controller = Objects.requireNonNull(controller, "controller");
             return this;
         }
 
         /** How the mechanism may move; see {@link Travel}. Defaults to {@link Travel#free()}. */
         public Builder travel(Travel travel) {
-            this.travel = travel;
+            this.travel = Objects.requireNonNull(travel, "travel");
             return this;
         }
 
@@ -448,8 +490,8 @@ public final class PositionControl implements Updatable {
          * nearest reading. {@link #build()} throws if the tolerance is below half a step.
          */
         public Builder tolerance(double tolerance) {
-            if (!(tolerance >= 0)) {
-                throw new IllegalArgumentException("tolerance must be 0 or more");
+            if (!Double.isFinite(tolerance) || !(tolerance >= 0)) {
+                throw new IllegalArgumentException("tolerance must be finite and 0 or more, not " + tolerance);
             }
             this.tolerance = tolerance;
             return this;
@@ -460,8 +502,9 @@ public final class PositionControl implements Updatable {
          * mechanism units per second squared.
          */
         public Builder profile(double maxVelocity, double maxAcceleration) {
-            if (!(maxVelocity > 0) || !(maxAcceleration > 0)) {
-                throw new IllegalArgumentException("maxVelocity and maxAcceleration must be positive");
+            if (!Double.isFinite(maxVelocity) || !(maxVelocity > 0)
+                    || !Double.isFinite(maxAcceleration) || !(maxAcceleration > 0)) {
+                throw new IllegalArgumentException("maxVelocity and maxAcceleration must be positive and finite");
             }
             this.maxVelocity = maxVelocity;
             this.maxAcceleration = maxAcceleration;
@@ -504,6 +547,7 @@ public final class PositionControl implements Updatable {
          * more sensor noise through. Typical values are 0.5 to 2 seconds.
          */
         public Builder absolute(AnalogEncoder encoder, double unitsPerDegree, double timeConstantSeconds) {
+            Objects.requireNonNull(encoder, "encoder");
             requireScale(unitsPerDegree, "unitsPerDegree");
             this.absolute = estimate -> unitsPerDegree * encoder.getAngleNear(estimate / unitsPerDegree);
             return absoluteTimeConstant(timeConstantSeconds);
@@ -519,6 +563,7 @@ public final class PositionControl implements Updatable {
 
         /** Like {@link #absolute(DoubleSupplier, double)}, and keeps correcting over about {@code timeConstantSeconds}. */
         public Builder absolute(DoubleSupplier source, double unitsPerUnit, double timeConstantSeconds) {
+            Objects.requireNonNull(source, "source");
             requireScale(unitsPerUnit, "unitsPerUnit");
             this.absolute = estimate -> unitsPerUnit * source.getAsDouble();
             return absoluteTimeConstant(timeConstantSeconds);
@@ -597,6 +642,11 @@ public final class PositionControl implements Updatable {
             if (controller == null) {
                 throw new IllegalStateException(
                         "PositionControl needs a controller, e.g. .controller(PID.builder()...build())");
+            }
+            if (controller instanceof PID && ((PID) controller).isContinuous()) {
+                throw new IllegalStateException(
+                        "PositionControl handles wrapping through Travel.continuous() or Travel.wrapped(...); "
+                                + "remove .continuous() from PID.");
             }
             if (Double.isNaN(tolerance)) {
                 throw new IllegalStateException(

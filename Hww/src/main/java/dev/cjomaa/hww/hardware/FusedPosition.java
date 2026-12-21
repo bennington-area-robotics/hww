@@ -64,19 +64,31 @@ final class FusedPosition {
         long now = clock.getAsLong();
         double relativeNow = relative.getAsDouble();
         if (!started) {
-            estimate = absolute.applyAsDouble(startReference);
+            double absoluteInit = absolute.applyAsDouble(startReference);
+            if (!Double.isFinite(relativeNow) || !Double.isFinite(absoluteInit)) {
+                disagreement = Double.NaN;
+                return Double.NaN;
+            }
+            estimate = absoluteInit;
             lastRelative = relativeNow;
             lastNanos = now;
             disagreement = 0;
             started = true;
             return estimate;
         }
+        if (!Double.isFinite(relativeNow)) {
+            return estimate;
+        }
         estimate += relativeNow - lastRelative;
         lastRelative = relativeNow;
         double absoluteNow = absolute.applyAsDouble(estimate);
-        disagreement = absoluteNow - estimate;
         double seconds = (now - lastNanos) / 1e9;
         lastNanos = now;
+        if (!Double.isFinite(absoluteNow)) {
+            disagreement = Double.NaN;
+            return estimate;
+        }
+        disagreement = absoluteNow - estimate;
         if (seconds > 0) {
             estimate += (1 - Math.exp(-seconds / timeConstantSeconds)) * disagreement;
         }

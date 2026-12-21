@@ -44,6 +44,9 @@ final class ControlResolution {
      * A zero tolerance on a custom reading still requires an exact match.
      */
     static boolean outsideTolerance(double error, double tolerance, double target) {
+        if (!Double.isFinite(error)) {
+            return true;
+        }
         if (tolerance == 0 || !Double.isFinite(target)) {
             return Math.abs(error) > tolerance;
         }

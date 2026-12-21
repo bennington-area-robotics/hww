@@ -32,7 +32,7 @@ public class SlewRateLimiter implements DataFilter {
      *                          {@code Double.POSITIVE_INFINITY} to allow instant stops
      */
     public SlewRateLimiter(double speedUpPerSecond, double slowDownPerSecond) {
-        if (!(speedUpPerSecond > 0) || !(slowDownPerSecond > 0)) {
+        if (!Double.isFinite(speedUpPerSecond) || !(speedUpPerSecond > 0) || !(slowDownPerSecond > 0)) {
             throw new IllegalArgumentException("rates must be positive");
         }
         this.speedUpPerSecond = speedUpPerSecond;
@@ -41,6 +41,9 @@ public class SlewRateLimiter implements DataFilter {
 
     @Override
     public double compute(double target) {
+        if (!Double.isFinite(target)) {
+            return output;
+        }
         long now = nanoTime();
         if (!hasTime) {
             lastTimeNanos = now;
@@ -77,6 +80,9 @@ public class SlewRateLimiter implements DataFilter {
 
     /** Starts again from {@code value}, e.g. the power a motor is already running at. */
     public void reset(double value) {
+        if (!Double.isFinite(value)) {
+            throw new IllegalArgumentException("value must be finite, got " + value);
+        }
         output = value;
         hasTime = false;
     }
