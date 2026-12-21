@@ -57,13 +57,18 @@ public class SmartCameraColorSensor extends Device implements AutoCloseable {
      */
     public CameraColorReading getReading() {
         PredominantColorProcessor.Result analysis = processor.getAnalysis();
+        if (analysis == null || analysis.HSV == null || analysis.RGB == null || analysis.YCrCb == null
+                || analysis.HSV.length < 3 || analysis.RGB.length < 3 || analysis.YCrCb.length < 3) {
+            return lastReading != null ? lastReading
+                    : new CameraColorReading(new int[3], new int[3], new int[3], new Hsv(0f, 0f, 0f));
+        }
         if (analysis == lastAnalysis && lastReading != null) {
             return lastReading;
         }
 
         int[] hsvOpenCv = analysis.HSV.clone();
         Hsv hsv = new Hsv(
-                normalizeHue360((float) hueFilter.compute(hsvOpenCv[0] * 2f)),
+                SmartColorSensor.normalizeHue((float) hueFilter.compute(hsvOpenCv[0] * 2f)),
                 clamp01((float) saturationFilter.compute(hsvOpenCv[1] / 255f)),
                 clamp01((float) valueFilter.compute(hsvOpenCv[2] / 255f)));
 
@@ -109,7 +114,7 @@ public class SmartCameraColorSensor extends Device implements AutoCloseable {
             return;
         }
         setHsvFilters(
-                new RollingAverage(window),
+                new SmartColorSensor.CircularHueAverage(window),
                 new RollingAverage(window),
                 new RollingAverage(window)
         );
@@ -117,18 +122,17 @@ public class SmartCameraColorSensor extends Device implements AutoCloseable {
 
     @Override
     public void close() {
-        visionPortal.close();
-    }
-
-    private static float normalizeHue360(float hue) {
-        float normalized = hue % 360f;
-        if (normalized < 0f) {
-            normalized += 360f;
+        try {
+            visionPortal.close();
+        } finally {
+            camera.releasePortal("color sensor");
         }
-        return normalized;
     }
 
     private static float clamp01(float value) {
+        if (!Float.isFinite(value)) {
+            return 0f;
+        }
         return Math.max(0f, Math.min(1f, value));
     }
 

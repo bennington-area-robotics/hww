@@ -1,6 +1,5 @@
 package dev.cjomaa.hww.hardware;
 
-import android.graphics.Color;
 import com.qualcomm.robotcore.hardware.DistanceSensor;
 import com.qualcomm.robotcore.hardware.NormalizedColorSensor;
 import com.qualcomm.robotcore.hardware.NormalizedRGBA;
@@ -8,8 +7,12 @@ import dev.cjomaa.hww.hardware.filters.DataFilter;
 import dev.cjomaa.hww.hardware.filters.RollingAverage;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 
+import java.util.ArrayDeque;
+
 /**
- * A color sensor whose colors, HSV and distance are cached once per loop.
+ * A color sensor whose colors, HSV and distance are cached once per loop. Because I2C sensors are not part
+ * of REV hub bulk reads, readings default to {@link Caching.Strategy#VALID_UNTIL_INVALIDATED} so unused
+ * channels do not add I2C latency each loop.
  * <p>
  * The gain stays at the driver's default until {@link #setGain(float)} is called.
  */
@@ -30,6 +33,7 @@ public class SmartColorSensor extends Device implements NormalizedColorSensor, W
         this.distanceCacheMm = colorSensor instanceof DistanceSensor
                 ? cache(() -> ((DistanceSensor) colorSensor).getDistance(DistanceUnit.MM))
                 : null;
+        setCachingStrategy(Caching.Strategy.VALID_UNTIL_INVALIDATED);
     }
 
     @Override
@@ -60,7 +64,7 @@ public class SmartColorSensor extends Device implements NormalizedColorSensor, W
             return;
         }
         setHsvFilters(
-                new RollingAverage(window),
+                new CircularHueAverage(window),
                 new RollingAverage(window),
                 new RollingAverage(window)
         );
@@ -89,8 +93,9 @@ public class SmartColorSensor extends Device implements NormalizedColorSensor, W
 
     @Override
     public void setGain(float gain) {
-        if (gain <= 0)
+        if (!Float.isFinite(gain) || gain <= 0) {
             throw new IllegalArgumentException("Gain must be positive");
+        }
 
         colorSensor.setGain(gain);
         // Cached readings were taken at the old gain.
@@ -149,6 +154,11 @@ public class SmartColorSensor extends Device implements NormalizedColorSensor, W
     @Override
     public void resetDeviceConfigurationForOpMode() {
         colorSensor.resetDeviceConfigurationForOpMode();
+        colorCache.invalidateCache();
+        hsvCache.invalidateCache();
+        if (distanceCacheMm != null) {
+            distanceCacheMm.invalidateCache();
+        }
     }
 
     /**
@@ -160,8 +170,8 @@ public class SmartColorSensor extends Device implements NormalizedColorSensor, W
     }
 
     private Hsv computeHsv() {
-        float[] hsv = new float[3];
-        Color.colorToHSV(colorCache.read().toColor(), hsv);
+        NormalizedRGBA rgba = colorCache.read();
+        float[] hsv = rgbaToHsv(rgba);
         return new Hsv(
                 normalizeHue((float) hueFilter.compute(hsv[0])),
                 clamp01((float) saturationFilter.compute(hsv[1])),
@@ -169,15 +179,86 @@ public class SmartColorSensor extends Device implements NormalizedColorSensor, W
         );
     }
 
-    private static float normalizeHue(float hue) {
+    static float[] rgbaToHsv(NormalizedRGBA rgba) {
+        if (rgba == null) {
+            return new float[]{0f, 0f, 0f};
+        }
+        float r = clamp01(rgba.red);
+        float g = clamp01(rgba.green);
+        float b = clamp01(rgba.blue);
+        float max = Math.max(r, Math.max(g, b));
+        float min = Math.min(r, Math.min(g, b));
+        float delta = max - min;
+
+        float h;
+        if (delta == 0f) {
+            h = 0f;
+        } else if (max == r) {
+            h = 60f * (((g - b) / delta) % 6f);
+        } else if (max == g) {
+            h = 60f * (((b - r) / delta) + 2f);
+        } else {
+            h = 60f * (((r - g) / delta) + 4f);
+        }
+        float s = max == 0f ? 0f : delta / max;
+        return new float[]{normalizeHue(h), s, max};
+    }
+
+    static float normalizeHue(float hue) {
+        if (!Float.isFinite(hue)) {
+            return 0f;
+        }
         float normalized = hue % 360f;
         if (normalized < 0f) {
             normalized += 360f;
         }
-        return normalized;
+        return normalized >= 360f ? 0f : normalized;
     }
 
     private static float clamp01(float value) {
+        if (!Float.isFinite(value)) {
+            return 0f;
+        }
         return Math.max(0f, Math.min(1f, value));
+    }
+
+    /** Rolling circular mean over hue angles in [0, 360) so red near 0°/360° never averages to 180° (cyan). */
+    static final class CircularHueAverage implements DataFilter {
+        private final int maxSize;
+        private final ArrayDeque<double[]> vectors;
+
+        CircularHueAverage(int maxSize) {
+            if (maxSize <= 0) {
+                throw new IllegalArgumentException("maxSize must be greater than 0, not " + maxSize);
+            }
+            this.maxSize = maxSize;
+            this.vectors = new ArrayDeque<>(maxSize);
+        }
+
+        @Override
+        public double compute(double hueDegrees) {
+            if (Double.isFinite(hueDegrees)) {
+                double rad = Math.toRadians(hueDegrees);
+                if (vectors.size() >= maxSize) {
+                    vectors.pollFirst();
+                }
+                vectors.addLast(new double[]{Math.sin(rad), Math.cos(rad)});
+            }
+            if (vectors.isEmpty()) {
+                return 0.0;
+            }
+            double sumSin = 0.0;
+            double sumCos = 0.0;
+            for (double[] vec : vectors) {
+                sumSin += vec[0];
+                sumCos += vec[1];
+            }
+            return normalizeHue((float) Math.toDegrees(Math.atan2(sumSin, sumCos)));
+        }
+
+        @Override
+        public void reset() {
+            vectors.clear();
+        }
     }
 }

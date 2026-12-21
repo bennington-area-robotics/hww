@@ -16,6 +16,7 @@ import org.firstinspires.ftc.robotcore.internal.system.Deadline;
 import dev.cjomaa.hww.utilities.Pose;
 import org.firstinspires.ftc.vision.opencv.ImageRegion;
 
+import java.util.Objects;
 import java.util.function.BiConsumer;
 
 /**
@@ -29,6 +30,7 @@ public class SmartCamera extends Device implements CameraName, WrappedDevice<Cam
     private final CameraName cameraName;
     private final Pose pose;
     private final BiConsumer<String, Runnable> onClose;
+    private String activePortalOwner;
     private SmartCameraColorSensor colorSensor;
     private ImageRegion colorSensorRegion;
 
@@ -77,9 +79,10 @@ public class SmartCamera extends Device implements CameraName, WrappedDevice<Cam
      */
     public SmartCameraColorSensor asColorSensor(ImageRegion roi) {
         if (colorSensor == null) {
+            checkPortalAvailable("color sensor");
             colorSensor = roi == null ? new SmartCameraColorSensor(this) : new SmartCameraColorSensor(this, roi);
             colorSensorRegion = roi;
-            onClose.accept(getName() + " color sensor", colorSensor::close);
+            registerPortal("color sensor", colorSensor::close);
         } else if (roi != colorSensorRegion) {
             throw new IllegalStateException(getName() + " already has a color sensor with a different region."
                     + " A camera can only run one; create it once and share it.");
@@ -87,9 +90,49 @@ public class SmartCamera extends Device implements CameraName, WrappedDevice<Cam
         return colorSensor;
     }
 
+    /**
+     * Reserves this camera for a {@code VisionPortal} owner and registers its close action with
+     * {@link Hardware}. Throws if another portal already owns this camera.
+     */
+    public void registerPortal(String owner, Runnable closeAction) {
+        Objects.requireNonNull(owner, "owner");
+        Objects.requireNonNull(closeAction, "closeAction");
+        checkPortalAvailable(owner);
+        activePortalOwner = owner;
+        onClose.accept(getName() + " " + owner, () -> {
+            try {
+                closeAction.run();
+            } finally {
+                releasePortal(owner);
+            }
+        });
+    }
+
+    /** Releases portal ownership when a vision reader or color sensor closes. */
+    public void releasePortal(String owner) {
+        if (Objects.equals(activePortalOwner, owner)) {
+            activePortalOwner = null;
+        }
+        if ("color sensor".equals(owner)) {
+            colorSensor = null;
+            colorSensorRegion = null;
+        }
+    }
+
+    private void checkPortalAvailable(String requestedOwner) {
+        if (activePortalOwner != null) {
+            throw new IllegalStateException(getName() + " is already in use by " + activePortalOwner
+                    + ", so it can't also run " + requestedOwner + ".");
+        }
+    }
+
     public Size getResolution() {
         org.firstinspires.ftc.robotcore.external.android.util.Size ftcSize = getRaw().getCameraCharacteristics()
                 .getDefaultSize(ImageFormat.YUY2);
+        if (ftcSize == null) {
+            throw new IllegalStateException(getName()
+                    + ": couldn't read default YUY2 resolution; check that the webcam is connected.");
+        }
         return new Size(ftcSize.getWidth(), ftcSize.getHeight());
     }
 

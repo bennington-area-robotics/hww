@@ -5,6 +5,7 @@ import com.qualcomm.hardware.limelightvision.LLResult;
 import com.qualcomm.hardware.limelightvision.LLResultTypes;
 import com.qualcomm.hardware.limelightvision.LLStatus;
 import com.qualcomm.hardware.limelightvision.Limelight3A;
+import com.qualcomm.robotcore.util.RobotLog;
 import dev.cjomaa.hww.hardware.limelight.LimelightResult;
 import dev.cjomaa.hww.utilities.Pose;
 import org.json.JSONException;
@@ -77,7 +78,12 @@ public class SmartLimelight3A extends Device implements WrappedDevice<Limelight3
                         return;
                     }
                 }
-                Limelight3A found = find.get();
+                Limelight3A found = null;
+                try {
+                    found = find.get();
+                } catch (RuntimeException e) {
+                    RobotLog.ww("HWW", e, "%s discovery failed; retrying", name);
+                }
                 if (found != null) {
                     connect(found);
                     return;
@@ -244,7 +250,10 @@ public class SmartLimelight3A extends Device implements WrappedDevice<Limelight3
 
     private LimelightResult readResult() {
         Limelight3A current = limelight;
-        LLResult raw = current != null ? current.getLatestResult() : noResult();
+        LLResult raw = current != null ? current.getLatestResult() : null;
+        if (raw == null) {
+            raw = noResult();
+        }
         if (lastResult == null || lastResult.getRaw() != raw) {
             lastResult = new LimelightResult(raw, maxResultAgeMs);
         }
@@ -345,14 +354,21 @@ public class SmartLimelight3A extends Device implements WrappedDevice<Limelight3
             }
             int wanted = requestedPipeline;
             Limelight3A current = limelight;
-            if (current != null && current.isConnected() && current.getLatestResult().getPipelineIndex() != wanted) {
-                long now = System.currentTimeMillis();
-                // A switch takes a few frames to show up in results, so don't resend the same one at once.
-                if (wanted != lastSent || now - lastSentMs >= PIPELINE_RESEND_MS) {
-                    current.pipelineSwitch(wanted);
-                    lastSent = wanted;
-                    lastSentMs = now;
+            try {
+                if (current != null && current.isConnected()) {
+                    LLResult latest = current.getLatestResult();
+                    if (latest != null && latest.getPipelineIndex() != wanted) {
+                        long now = System.currentTimeMillis();
+                        // A switch takes a few frames to show up in results, so don't resend the same one at once.
+                        if (wanted != lastSent || now - lastSentMs >= PIPELINE_RESEND_MS) {
+                            current.pipelineSwitch(wanted);
+                            lastSent = wanted;
+                            lastSentMs = now;
+                        }
+                    }
                 }
+            } catch (RuntimeException e) {
+                RobotLog.ww("HWW", e, "%s pipeline keeper error; retrying", getName());
             }
             try {
                 Thread.sleep(PIPELINE_CHECK_MS);
@@ -482,14 +498,18 @@ public class SmartLimelight3A extends Device implements WrappedDevice<Limelight3
      */
     void stopBackgroundWork() {
         sender.stop();
+        Thread finderThread;
+        Thread keeperThread;
         synchronized (lock) {
             closed = true;
+            finderThread = finder;
+            keeperThread = pipelineKeeper;
         }
-        if (finder != null) {
-            finder.interrupt();
+        if (finderThread != null) {
+            finderThread.interrupt();
         }
-        if (pipelineKeeper != null) {
-            pipelineKeeper.interrupt();
+        if (keeperThread != null) {
+            keeperThread.interrupt();
         }
     }
 
@@ -552,10 +572,15 @@ public class SmartLimelight3A extends Device implements WrappedDevice<Limelight3
         }
 
         void stop() {
+            Thread worker;
             synchronized (lock) {
                 stopped = true;
                 pending.clear();
+                worker = thread;
                 lock.notifyAll();
+            }
+            if (worker != null) {
+                worker.interrupt();
             }
         }
 
@@ -580,8 +605,17 @@ public class SmartLimelight3A extends Device implements WrappedDevice<Limelight3
                     pending.clear();
                 }
                 for (Map.Entry<String, BooleanSupplier> request : batch) {
-                    if (request.getValue().getAsBoolean()) {
-                        lastSuccessMs.put(request.getKey(), System.currentTimeMillis());
+                    synchronized (lock) {
+                        if (stopped) {
+                            return;
+                        }
+                    }
+                    try {
+                        if (request.getValue().getAsBoolean()) {
+                            lastSuccessMs.put(request.getKey(), System.currentTimeMillis());
+                        }
+                    } catch (RuntimeException e) {
+                        RobotLog.ww("HWW", e, "%s failed to send %s", name, request.getKey());
                     }
                 }
             }

@@ -1,64 +1,49 @@
 package dev.cjomaa.hww.vision;
 
-import org.firstinspires.ftc.robotcore.external.hardware.camera.BuiltinCameraDirection;
 import dev.cjomaa.hww.hardware.SmartCamera;
 import dev.cjomaa.hww.utilities.Pose;
+import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.vision.VisionPortal;
 import org.firstinspires.ftc.vision.apriltag.AprilTagProcessor;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
  * Reads AprilTags from one webcam with the SDK's AprilTag processor. Building one starts a
- * VisionPortal on the camera:
+ * VisionPortal on the camera, which HWW closes automatically when the opmode ends:
  * <pre>{@code
  * AprilTagReader tags = new AprilTagReader(hardware.camera("Webcam 1", cameraOnRobot));
  * for (Detection tag : tags.getDetections()) { ... }
  * }</pre>
  */
-public class AprilTagReader {
+public class AprilTagReader implements AutoCloseable {
+    private static final String PORTAL_OWNER = "AprilTagReader";
 
-    private static final boolean USE_WEBCAM = true;  // true for webcam, false for phone camera
-
-    private boolean isInitialized = false;
-
-    /**
-     * The variable to store our instance of the AprilTag processor.
-     */
-    private AprilTagProcessor aprilTag;
-
-    /**
-     * The variable to store our instance of the vision portal.
-     */
-    private VisionPortal visionPortal;
+    private final SmartCamera camera;
+    private final AprilTagProcessor aprilTag;
+    private final VisionPortal visionPortal;
+    private boolean closed;
 
     public AprilTagReader(SmartCamera camera) {
-
-        if (!isInitialized) {
-            aprilTag = new AprilTagProcessor.Builder()
-                    .setCameraPose(camera.getPosition(), camera.getAngles())
-                    .build();
-
-            assert aprilTag != null;
-
-            VisionPortal.Builder builder = new VisionPortal.Builder();
-
-            if (USE_WEBCAM) {
-                builder.setCamera(camera.getRaw());
-            } else {
-                builder.setCamera(BuiltinCameraDirection.BACK);
-            }
-
-            builder.setCameraResolution(camera.getResolution());
-
-            builder.addProcessor(aprilTag);
-
-            // Build the Vision Portal, using the above settings.
-            visionPortal = builder.build();
-
-            isInitialized = true;
+        this.camera = Objects.requireNonNull(camera, "camera");
+        this.aprilTag = new AprilTagProcessor.Builder()
+                .setCameraPose(camera.getPosition(), camera.getAngles())
+                .setOutputUnits(DistanceUnit.INCH, AngleUnit.DEGREES)
+                .build();
+        this.visionPortal = new VisionPortal.Builder()
+                .setCamera(camera.getRaw())
+                .setCameraResolution(camera.getResolution())
+                .addProcessor(aprilTag)
+                .build();
+        try {
+            camera.registerPortal(PORTAL_OWNER, this::close);
+        } catch (RuntimeException e) {
+            visionPortal.close();
+            throw e;
         }
     }
 
@@ -71,10 +56,21 @@ public class AprilTagReader {
         return aprilTag.getDetections().stream().map(Detection::new).collect(Collectors.toList());
     }
 
-    /**
-     * @return whether the processor detects any april tags.
-     */
+    /** @return whether the processor detects any april tags. */
     public boolean hasDetections() {
         return !aprilTag.getDetections().isEmpty();
+    }
+
+    @Override
+    public void close() {
+        if (closed) {
+            return;
+        }
+        closed = true;
+        try {
+            visionPortal.close();
+        } finally {
+            camera.releasePortal(PORTAL_OWNER);
+        }
     }
 }

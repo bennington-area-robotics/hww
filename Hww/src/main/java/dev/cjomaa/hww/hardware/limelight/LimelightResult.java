@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 
@@ -46,7 +47,10 @@ public final class LimelightResult {
 
     /** @param maxAgeMs how old the result can get, per {@link #getAgeMs()}, before it reports nothing. */
     public LimelightResult(LLResult result, double maxAgeMs) {
-        this.result = result;
+        this.result = Objects.requireNonNull(result, "result");
+        if (!Double.isFinite(maxAgeMs) || !(maxAgeMs > 0)) {
+            throw new IllegalArgumentException("maxAgeMs must be positive and finite, not " + maxAgeMs);
+        }
         this.maxAgeMs = maxAgeMs;
     }
 
@@ -66,7 +70,7 @@ public final class LimelightResult {
 
     /** @return whether this result is younger than its age limit, whether or not it found a target. */
     public boolean isFresh() {
-        return getAgeMs() <= maxAgeMs;
+        return result.getTimestamp() != 0 && getAgeMs() <= maxAgeMs;
     }
 
     /**
@@ -74,6 +78,9 @@ public final class LimelightResult {
      * processing latency plus the time since the Control Hub received the result.
      */
     public double getAgeMs() {
+        if (result.getTimestamp() == 0) {
+            return Double.POSITIVE_INFINITY;
+        }
         return result.getStaleness() + result.getCaptureLatency() + result.getTargetingLatency();
     }
 
@@ -189,7 +196,7 @@ public final class LimelightResult {
     public List<NeuralDetection> getDetections(String className) {
         List<NeuralDetection> matching = new ArrayList<>();
         for (NeuralDetection detection : getDetections()) {
-            if (detection.getClassName().equals(className)) {
+            if (Objects.equals(detection.getClassName(), className)) {
                 matching.add(detection);
             }
         }
