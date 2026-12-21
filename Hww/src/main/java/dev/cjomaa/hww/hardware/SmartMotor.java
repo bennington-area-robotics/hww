@@ -54,7 +54,7 @@ public class SmartMotor extends Device implements WrappedDevice<DcMotorEx> {
     private long hubResetLoop;
     private final SmartEncoder encoder;
     private SmartEncoder separateEncoder;
-    private HubPositionControl hubPositionControl;
+    private Runnable onHubReset;
 
     SmartMotor(DcMotorEx motor, String name) {
         this(motor, name, null);
@@ -179,9 +179,9 @@ public class SmartMotor extends Device implements WrappedDevice<DcMotorEx> {
         zero = raw + shift;
         encoder.clearOffset();
         motor.setMode(RunMode.STOP_AND_RESET_ENCODER);
-        if (hubPositionControl != null) {
-            // Its target is in the hub's count, which just moved: resend before RUN_TO_POSITION resumes.
-            hubPositionControl.resendTarget();
+        if (onHubReset != null) {
+            // Resend hub position target or invalidate cached velocity state before resuming mode.
+            onHubReset.run();
         }
         motor.setMode(initial == RunMode.STOP_AND_RESET_ENCODER ? RunMode.RUN_WITHOUT_ENCODER : initial);
     }
@@ -297,8 +297,8 @@ public class SmartMotor extends Device implements WrappedDevice<DcMotorEx> {
         return position + hubZero * sdkSign();
     }
 
-    void setHubPositionControl(HubPositionControl control) {
-        this.hubPositionControl = control;
+    void setOnHubReset(Runnable onHubReset) {
+        this.onHubReset = onHubReset;
     }
 
     /** The encoder on this port counted the way the hub counts, for {@link Hardware#encoder}. */

@@ -124,6 +124,7 @@ public final class HubVelocityControl implements Updatable {
     public void disable() {
         enabled = false;
         running = false;
+        raw.setPower(0);
         raw.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         raw.setPower(0);
     }
@@ -152,6 +153,11 @@ public final class HubVelocityControl implements Updatable {
         }
     }
 
+    /** After the hub's count is reset, forces the velocity command to be resent on the next update. */
+    void onHubReset() {
+        running = false;
+    }
+
     /** Settings for a {@link HubVelocityControl}; start from {@code motor.hubVelocityControl()}. */
     public static final class Builder {
         private final SmartMotor motor;
@@ -168,8 +174,10 @@ public final class HubVelocityControl implements Updatable {
          * Defaults to 1 (ticks per second).
          */
         public Builder unitsPerTick(double unitsPerTick) {
-            if (unitsPerTick == 0 || !Double.isFinite(unitsPerTick)) {
-                throw new IllegalArgumentException("unitsPerTick must be non-zero");
+            if (!Double.isFinite(unitsPerTick) || !(unitsPerTick > 0)) {
+                throw new IllegalArgumentException(
+                        "unitsPerTick must be positive and finite, not " + unitsPerTick
+                                + ". Reverse the motor direction instead.");
             }
             this.unitsPerTick = unitsPerTick;
             return this;
@@ -185,8 +193,8 @@ public final class HubVelocityControl implements Updatable {
          * a speed that flickers between them stays within tolerance.
          */
         public Builder tolerance(double tolerance) {
-            if (!(tolerance >= 0)) {
-                throw new IllegalArgumentException("tolerance must be 0 or more");
+            if (!Double.isFinite(tolerance) || !(tolerance >= 0)) {
+                throw new IllegalArgumentException("tolerance must be finite and 0 or more, not " + tolerance);
             }
             this.tolerance = tolerance;
             return this;
@@ -245,6 +253,8 @@ public final class HubVelocityControl implements Updatable {
             Hardware owner = Device.claimForControl(Collections.singletonList(motor));
             motor.useRawPower();
             HubVelocityControl control = new HubVelocityControl(this);
+            control.gains.prefetch(control.raw);
+            motor.setOnHubReset(control::onHubReset);
             if (owner != null) {
                 owner.register(control);
             }

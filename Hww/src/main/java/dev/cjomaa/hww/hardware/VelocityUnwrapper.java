@@ -16,6 +16,7 @@ import java.util.function.LongSupplier;
 final class VelocityUnwrapper {
     private static final int WRAP = 0x10000;
     private static final double FIVE_WRAPS = 5.0 * WRAP;
+    private static final long STATIONARY_WINDOW_NANOS = 50_000_000L;
 
     private final LongSupplier clock;
     private final double[] estimates = new double[3];
@@ -37,14 +38,21 @@ final class VelocityUnwrapper {
             // from an earlier opmode, and a jump from 0 to it isn't a speed.
             started = true;
         } else if (position != lastPosition && now > lastNanos) {
-            estimates[next] = (position - lastPosition) / ((now - lastNanos) / 1e9);
-            next = (next + 1) % estimates.length;
-            count = Math.min(count + 1, estimates.length);
+            record((position - lastPosition) / ((now - lastNanos) / 1e9));
+        } else if (now - lastNanos >= STATIONARY_WINDOW_NANOS) {
+            // No tick change over a full 50 ms hub window means speed is well below one wrap.
+            record(0);
         } else {
             return;
         }
         lastPosition = position;
         lastNanos = now;
+    }
+
+    private void record(double speed) {
+        estimates[next] = speed;
+        next = (next + 1) % estimates.length;
+        count = Math.min(count + 1, estimates.length);
     }
 
     /** @return the reported velocity corrected for signed 16-bit overflow */

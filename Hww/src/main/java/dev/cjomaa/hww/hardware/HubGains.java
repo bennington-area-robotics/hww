@@ -17,16 +17,34 @@ final class HubGains {
 
     private final DoubleSupplier positionP;
     private final DoubleSupplier[] velocity;
+    private final boolean hasVelocityGains;
     private final String motorName;
     private double sentPositionP = Double.NaN;
     private double[] hubVelocity;
-    private double[] sentVelocity;
+    private final double[] nextVelocity = new double[4];
+    private final double[] sentVelocity = new double[4];
+    private boolean hasSentVelocity;
 
     /** @param velocity kP, kI, kD and kF for the speed loop; any may be null. */
     HubGains(String motorName, DoubleSupplier positionP, DoubleSupplier... velocity) {
         this.motorName = motorName;
         this.positionP = positionP;
         this.velocity = velocity;
+        boolean any = false;
+        for (DoubleSupplier gain : velocity) {
+            any |= gain != null;
+        }
+        this.hasVelocityGains = any;
+    }
+
+    /** Reads the hub's default velocity gains during INIT to avoid a blocking hub read on the first active loop. */
+    void prefetch(DcMotorEx motor) {
+        if (hasVelocityGains && hubVelocity == null) {
+            PIDFCoefficients c = motor.getPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER);
+            if (c != null) {
+                hubVelocity = new double[]{c.p, c.i, c.d, c.f};
+            }
+        }
     }
 
     void send(DcMotorEx motor) {
@@ -37,24 +55,20 @@ final class HubGains {
                 sentPositionP = p;
             }
         }
-        boolean anyVelocity = false;
-        for (DoubleSupplier gain : velocity) {
-            anyVelocity |= gain != null;
-        }
-        if (!anyVelocity) {
+        if (!hasVelocityGains) {
             return;
         }
         if (hubVelocity == null) {
             PIDFCoefficients c = motor.getPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER);
-            hubVelocity = new double[]{c.p, c.i, c.d, c.f};
+            hubVelocity = c != null ? new double[]{c.p, c.i, c.d, c.f} : new double[4];
         }
-        double[] gains = new double[4];
         for (int k = 0; k < 4; k++) {
-            gains[k] = velocity[k] == null ? hubVelocity[k] : read(velocity[k], VELOCITY_NAMES[k]);
+            nextVelocity[k] = velocity[k] == null ? hubVelocity[k] : read(velocity[k], VELOCITY_NAMES[k]);
         }
-        if (!Arrays.equals(gains, sentVelocity)) {
-            motor.setVelocityPIDFCoefficients(gains[0], gains[1], gains[2], gains[3]);
-            sentVelocity = gains;
+        if (!hasSentVelocity || !Arrays.equals(nextVelocity, sentVelocity)) {
+            motor.setVelocityPIDFCoefficients(nextVelocity[0], nextVelocity[1], nextVelocity[2], nextVelocity[3]);
+            System.arraycopy(nextVelocity, 0, sentVelocity, 0, 4);
+            hasSentVelocity = true;
         }
     }
 

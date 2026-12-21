@@ -2,6 +2,8 @@ package dev.cjomaa.hww.hardware;
 
 import dev.cjomaa.hww.utilities.Direction;
 
+import java.util.Objects;
+
 /**
  * Measures shaft angle from a voltage that varies linearly over one revolution. Readings are in encoder
  * degrees. For geared mechanisms, {@code Gearing.encoder(360)} converts these readings to mechanism units.
@@ -45,7 +47,7 @@ public class AnalogEncoder extends Device {
 
     /** An encoder whose voltage runs from 0 V to the port's maximum (3.3 V on a REV hub) over one turn. */
     public AnalogEncoder(SmartAnalogInput input) {
-        super(input.getName());
+        super(Objects.requireNonNull(input, "input").getName());
         this.input = input;
         this.minVoltage = 0;
         this.maxVoltage = input.getMaxVoltage();
@@ -67,8 +69,8 @@ public class AnalogEncoder extends Device {
      * {@link #getVoltage()}. Restarts the turn count.
      */
     public void setVoltageRange(double minVoltage, double maxVoltage) {
-        if (!(minVoltage < maxVoltage)) {
-            throw new IllegalArgumentException("minVoltage must be less than maxVoltage");
+        if (!Double.isFinite(minVoltage) || !Double.isFinite(maxVoltage) || !(minVoltage < maxVoltage)) {
+            throw new IllegalArgumentException("minVoltage must be finite and less than maxVoltage");
         }
         this.minVoltage = minVoltage;
         this.maxVoltage = maxVoltage;
@@ -90,6 +92,9 @@ public class AnalogEncoder extends Device {
 
     /** Degrees added to the angle, e.g. to make the mechanism's zero read 0. Restarts the turn count. */
     public void setOffset(double offset) {
+        if (!Double.isFinite(offset)) {
+            throw new IllegalArgumentException("offset must be finite, not " + offset);
+        }
         this.offset = offset;
         restartTurnCount();
     }
@@ -102,7 +107,8 @@ public class AnalogEncoder extends Device {
     public void reset() {
         offset = 0;
         offset = -getAngle();
-        restartTurnCount();
+        turns = 0;
+        lastAngle = 0;
     }
 
     /** Removes the offset. Restarts the turn count. */
