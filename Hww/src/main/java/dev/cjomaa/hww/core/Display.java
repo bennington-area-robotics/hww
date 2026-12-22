@@ -69,6 +69,7 @@ public final class Display {
     private final Map<String, Section> sections = new HashMap<>();
     private final ArrayDeque<LogLine> recentLogs = new ArrayDeque<>();
     private final long startNanos = System.nanoTime();
+    private boolean cachingUpdate;
 
     /** Writes messages to the hub log and displays recent non-debug messages. See {@link Log}. */
     public final Log log = new Log();
@@ -205,6 +206,7 @@ public final class Display {
                 Entry entry = entry(key);
                 entry.source = null;
                 entry.value = value;
+                entry.debugOnly = false;
                 return entry;
             }
         }
@@ -267,6 +269,8 @@ public final class Display {
         private BooleanSupplier visible = ALWAYS;
         private boolean debugOnly;
         private boolean failing;
+        private boolean sampledThisUpdate;
+        private Object sampledValue;
 
         private Entry(Section section, String key) {
             this.section = section;
@@ -309,6 +313,16 @@ public final class Display {
         /** Another entry in the same section, for chaining. */
         public Entry put(String key, Object value) {
             return section.put(key, value);
+        }
+
+        /** Another entry in the same section, for chaining. */
+        public Entry put(String key, Object value, String unit) {
+            return section.put(key, value, unit);
+        }
+
+        /** Another Panels-only entry in the same section, for chaining. */
+        public Entry debug(String key, Supplier<?> value) {
+            return section.debug(key, value);
         }
     }
 
@@ -358,12 +372,13 @@ public final class Display {
         }
 
         private void add(Level level, String message) {
-            logWriter.write(level, message);
+            String safe = String.valueOf(message);
+            logWriter.write(level, safe);
             if (level == Level.DEBUG) {
                 return;
             }
             synchronized (lock) {
-                recentLogs.addFirst(new LogLine(level, message, (System.nanoTime() - startNanos) / 1e9));
+                recentLogs.addFirst(new LogLine(level, safe, (System.nanoTime() - startNanos) / 1e9));
                 while (recentLogs.size() > LOG_LINES_SHOWN) {
                     recentLogs.removeLast();
                 }
@@ -394,28 +409,46 @@ public final class Display {
 
     /** Updates Panels each loop and submits telemetry to the Driver Station at the SDK's transmission rate. */
     void update() {
-        if (driverStation != null) {
-            driverStation.update();
+        synchronized (lock) {
+            cachingUpdate = true;
+            for (Object block : blocks) {
+                if (block instanceof Entry) {
+                    ((Entry) block).sampledThisUpdate = false;
+                } else {
+                    for (Entry entry : ((Section) block).entries.values()) {
+                        entry.sampledThisUpdate = false;
+                    }
+                }
+            }
         }
-        if (panels != null) {
-            synchronized (lock) {
-                for (Object block : new ArrayList<>(blocks)) {
-                    if (block instanceof Entry) {
-                        sendToPanels(null, (Entry) block);
-                    } else {
-                        Section section = (Section) block;
-                        if (isTrue(section.visible)) {
-                            for (Entry entry : new ArrayList<>(section.entries.values())) {
-                                sendToPanels(section.title, entry);
+        try {
+            if (driverStation != null) {
+                driverStation.update();
+            }
+            if (panels != null) {
+                synchronized (lock) {
+                    for (Object block : new ArrayList<>(blocks)) {
+                        if (block instanceof Entry) {
+                            sendToPanels(null, (Entry) block);
+                        } else {
+                            Section section = (Section) block;
+                            if (isTrue(section.visible)) {
+                                for (Entry entry : new ArrayList<>(section.entries.values())) {
+                                    sendToPanels(section.title, entry);
+                                }
                             }
                         }
                     }
+                    for (LogLine line : recentLogs) {
+                        panels.addLine(line.time() + " " + line.level + " " + line.message);
+                    }
                 }
-                for (LogLine line : recentLogs) {
-                    panels.addLine(line.time() + " " + line.level + " " + line.message);
-                }
+                panels.update();
             }
-            panels.update();
+        } finally {
+            synchronized (lock) {
+                cachingUpdate = false;
+            }
         }
     }
 
@@ -482,17 +515,25 @@ public final class Display {
         if (entry.source == null) {
             return entry.value;
         }
+        if (cachingUpdate && entry.sampledThisUpdate) {
+            return entry.sampledValue;
+        }
+        Object result;
         try {
-            Object value = entry.source.get();
+            result = entry.source.get();
             entry.failing = false;
-            return value;
         } catch (RuntimeException e) {
             if (!entry.failing) {
                 entry.failing = true;
                 log.error("\"" + entry.key + "\" couldn't be read: " + e);
             }
-            return new Failure(e);
+            result = new Failure(e);
         }
+        if (cachingUpdate) {
+            entry.sampledValue = result;
+            entry.sampledThisUpdate = true;
+        }
+        return result;
     }
 
     private static boolean isTrue(BooleanSupplier condition) {
