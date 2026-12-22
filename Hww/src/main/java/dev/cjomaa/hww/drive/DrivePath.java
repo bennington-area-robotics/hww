@@ -112,8 +112,15 @@ public final class DrivePath implements Command {
 
     /** The last segment keeps the robot facing {@code point} (its heading is ignored), mapped like the waypoints. */
     public DrivePath facing(Pose point) {
+        checkNotStarted();
         Objects.requireNonNull(point, "point");
-        return setHeading(HeadingRule.FACING, 1, toField.apply(point), "facing" + point);
+        Pose mapped = toField.apply(point);
+        Segment last = segments.get(segments.size() - 1);
+        if (!(last.end.distanceTo2D(mapped) >= MIN_SEGMENT_INCHES)) {
+            throw new IllegalArgumentException(
+                    last + " can't face a point within " + MIN_SEGMENT_INCHES + " in of its own endpoint.");
+        }
+        return setHeading(HeadingRule.FACING, 1, mapped, "facing" + point);
     }
 
     /**
@@ -156,7 +163,8 @@ public final class DrivePath implements Command {
             Curve curve = segment.curveFrom(from);
             if (curve == null) {
                 // Only a leading segment can be this short (later ones are checked as they're
-                // written), so the robot is already there: skip it.
+                // written), so the robot is already there: skip it, keeping its target heading for the next segment.
+                heading = segment.holdPose(from).toPedro().heading();
                 continue;
             }
             Path path = segment.withHeading(Paths.path(curve), heading);
@@ -286,7 +294,8 @@ public final class DrivePath implements Command {
         /** @return this segment's curve from {@code start}, or null if it's shorter than {@link #MIN_SEGMENT_INCHES}. */
         Curve curveFrom(Pose start) {
             if (kind == Kind.LINE) {
-                return start.distanceTo2D(end) < MIN_SEGMENT_INCHES ? null : new Line(start.toPedro(), end.toPedro());
+                return !(start.distanceTo2D(end) >= MIN_SEGMENT_INCHES) ? null
+                        : new Line(start.toPedro(), end.toPedro());
             }
             com.pedropathing.math.Pose[] points = new com.pedropathing.math.Pose[via.length + 2];
             points[0] = start.toPedro();
@@ -295,7 +304,7 @@ public final class DrivePath implements Command {
             }
             points[points.length - 1] = end.toPedro();
             Curve curve = kind == Kind.CURVE ? new BezierCurve(points) : BezierCurve.through(points);
-            return curve.length() < MIN_SEGMENT_INCHES ? null : curve;
+            return !(curve.length() >= MIN_SEGMENT_INCHES) ? null : curve;
         }
 
         /** @param startHeading radians, the heading this segment starts from */
@@ -389,6 +398,9 @@ public final class DrivePath implements Command {
          * {@link PedroDrive#turnTo}. Throws after {@code maxSpeed}, which doesn't limit turning.
          */
         public Command turnTo(double headingDegrees) {
+            if (!Double.isFinite(headingDegrees)) {
+                throw new IllegalArgumentException("headingDegrees must be finite, not " + headingDegrees);
+            }
             if (speed != null) {
                 throw new IllegalStateException(
                         "maxSpeed limits driving along a path, not turning in place, so it can't go with turnTo.");

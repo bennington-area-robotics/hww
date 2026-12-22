@@ -1,7 +1,10 @@
 package dev.cjomaa.hww.drive;
 
 import com.pedropathing.follower.Follower;
+import com.qualcomm.robotcore.util.RobotLog;
 import dev.cjomaa.hww.utilities.Pose;
+
+import java.util.function.LongSupplier;
 
 /**
  * Tracks turn completion from heading error and angular speed while Pedro holds a pose. Foresight can clear
@@ -17,16 +20,22 @@ final class TurnInPlace {
     static final double STALL_SECONDS = 0.5;
 
     private final Follower follower;
+    private final LongSupplier clock;
     private Pose target;
     private long lastTurningNanos;
 
     TurnInPlace(Follower follower) {
+        this(follower, System::nanoTime);
+    }
+
+    TurnInPlace(Follower follower, LongSupplier clock) {
         this.follower = follower;
+        this.clock = clock;
     }
 
     void start(Pose target) {
         this.target = target;
-        lastTurningNanos = System.nanoTime();
+        lastTurningNanos = clock.getAsLong();
         follower.algorithm().reset();   // so follower.isBusy() reads true for anything watching it
         follower.hold(target.toPedro());
     }
@@ -35,13 +44,22 @@ final class TurnInPlace {
         if (!follower.holding()) {
             return true;    // something else has taken the follower over
         }
-        long now = System.nanoTime();
-        boolean stopped = Math.abs(Math.toDegrees(follower.twist().omega)) < STOPPED_DEGREES_PER_SECOND;
+        long now = clock.getAsLong();
+        double omega = follower.twist().omega;
+        boolean stopped = !Double.isFinite(omega) || Math.abs(Math.toDegrees(omega)) < STOPPED_DEGREES_PER_SECOND;
         if (!stopped) {
             lastTurningNanos = now;
             return false;
         }
         double error = Math.abs(Pose.fromPedro(follower.pose()).headingDifferenceTo(target));
-        return error <= TOLERANCE_DEGREES || (now - lastTurningNanos) / 1e9 >= STALL_SECONDS;
+        if (Double.isFinite(error) && error <= TOLERANCE_DEGREES) {
+            return true;
+        }
+        if ((now - lastTurningNanos) / 1e9 >= STALL_SECONDS) {
+            RobotLog.ww("HWW", "TurnInPlace timed out stalled %.1f deg from target %.1f deg",
+                    error, target.heading());
+            return true;
+        }
+        return false;
     }
 }

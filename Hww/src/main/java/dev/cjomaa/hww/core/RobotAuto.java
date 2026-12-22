@@ -150,6 +150,14 @@ public abstract class RobotAuto<R extends Robot> extends OpModeCore {
     }
 
     @Override
+    final void robotStop() {
+        super.robotStop();
+        if (robot != null) {
+            robot.frameworkStop();
+        }
+    }
+
+    @Override
     final void robotFinished() {
         if (latest != null) {
             HandoffDelivery.send(this, latest);

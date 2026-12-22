@@ -62,16 +62,23 @@ public class Pose {
 
     private Pose(double x, double y, double z, double yaw, double pitch, double roll,
                  AngleUnit angleUnit, DistanceUnit distanceUnit, long acquisitionTime) {
-        this.x = DistanceUnit.INCH.fromUnit(distanceUnit, x);
-        this.y = DistanceUnit.INCH.fromUnit(distanceUnit, y);
-        this.z = DistanceUnit.INCH.fromUnit(distanceUnit, z);
-        this.yaw = AngleUnit.normalizeDegrees(AngleUnit.DEGREES.fromUnit(angleUnit, yaw));
-        this.pitch = AngleUnit.normalizeDegrees(AngleUnit.DEGREES.fromUnit(angleUnit, pitch));
-        this.roll = AngleUnit.normalizeDegrees(AngleUnit.DEGREES.fromUnit(angleUnit, roll));
+        Objects.requireNonNull(angleUnit, "angleUnit");
+        Objects.requireNonNull(distanceUnit, "distanceUnit");
+        this.x = cleanZero(DistanceUnit.INCH.fromUnit(distanceUnit, x));
+        this.y = cleanZero(DistanceUnit.INCH.fromUnit(distanceUnit, y));
+        this.z = cleanZero(DistanceUnit.INCH.fromUnit(distanceUnit, z));
+        this.yaw = cleanZero(AngleUnit.normalizeDegrees(AngleUnit.DEGREES.fromUnit(angleUnit, yaw)));
+        this.pitch = cleanZero(AngleUnit.normalizeDegrees(AngleUnit.DEGREES.fromUnit(angleUnit, pitch)));
+        this.roll = cleanZero(AngleUnit.normalizeDegrees(AngleUnit.DEGREES.fromUnit(angleUnit, roll)));
         this.acquisitionTime = acquisitionTime;
     }
 
+    private static double cleanZero(double value) {
+        return value == 0.0 ? 0.0 : value;
+    }
+
     public static Pose from(Pose2D navPose) {
+        Objects.requireNonNull(navPose, "navPose");
         return new Pose(
                 navPose.getX(DistanceUnit.INCH),
                 navPose.getY(DistanceUnit.INCH),
@@ -86,8 +93,9 @@ public class Pose {
     }
 
     public static Pose from(Pose3D navPose3D) {
-        Position position = navPose3D.getPosition();
-        YawPitchRollAngles angles = navPose3D.getOrientation();
+        Objects.requireNonNull(navPose3D, "navPose3D");
+        Position position = Objects.requireNonNull(navPose3D.getPosition(), "navPose3D.getPosition()");
+        YawPitchRollAngles angles = Objects.requireNonNull(navPose3D.getOrientation(), "navPose3D.getOrientation()");
         return new Pose(
                 position.x,
                 position.y,
@@ -140,6 +148,7 @@ public class Pose {
      * Pedro's distance unit to inches) and heading goes from radians to degrees.
      */
     public static Pose fromPedro(com.pedropathing.math.Pose pedroPose) {
+        Objects.requireNonNull(pedroPose, "pedroPose");
         return new Pose(pedroPose.x(), pedroPose.y(), 0, pedroPose.heading(), 0, 0,
                 AngleUnit.RADIANS, DistanceUnit.INCH, 0);
     }
@@ -469,7 +478,13 @@ public class Pose {
      * the other. 0 if the positions are the same.
      */
     public double angleTo(Pose otherPose) {
-        return AngleUnit.normalizeDegrees(Math.toDegrees(Math.atan2(otherPose.y - y, otherPose.x - x)));
+        Objects.requireNonNull(otherPose, "otherPose");
+        double dx = otherPose.x - x;
+        double dy = otherPose.y - y;
+        if (dx == 0 && dy == 0) {
+            return 0.0;
+        }
+        return cleanZero(AngleUnit.normalizeDegrees(Math.toDegrees(Math.atan2(dy, dx))));
     }
 
     /**

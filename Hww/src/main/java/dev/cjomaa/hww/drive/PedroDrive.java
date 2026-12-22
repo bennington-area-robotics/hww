@@ -51,6 +51,7 @@ public final class PedroDrive {
     public final Follower follower;
     private final Robot robot;
     private long lastTurnPowerNanos;
+    private boolean hasTurnPowerTime;
 
     /** Constructs the drive that {@link dev.cjomaa.hww.core.PedroRobot} exposes as {@code robot.drive}. */
     public PedroDrive(Follower follower, Robot robot) {
@@ -143,15 +144,16 @@ public final class PedroDrive {
      */
     public double turnPowerTo(double headingDegrees) {
         ForesightConfig config = foresight("turnPowerTo").config;
-        if (follower.following() || follower.holding()) {
+        if (!Double.isFinite(headingDegrees) || follower.following() || follower.holding()) {
             return 0;
         }
         long now = System.nanoTime();
-        if ((now - lastTurnPowerNanos) / 1e9 > RESTART_AFTER_SECONDS) {
+        if (!hasTurnPowerTime || (now - lastTurnPowerNanos) / 1e9 > RESTART_AFTER_SECONDS) {
             config.headingFeedback.get().reset();
             config.headingStaticFF.get().reset();
         }
         lastTurnPowerNanos = now;
+        hasTurnPowerTime = true;
         // As Foresight's hold does: correct toward where the heading will settle if braked now.
         double omega = follower.twist().omega;
         Vector2D brake = config.headingBrakeCoefficients.get();
@@ -159,6 +161,9 @@ public final class PedroDrive {
         double error = Angle.normalizeSigned(Math.toRadians(headingDegrees) - settled);
         double power = config.headingFeedback.get().calculate(0, error)
                 + config.headingStaticFF.get().calculate(0, Angle.turnDirection(error));
+        if (!Double.isFinite(power)) {
+            return 0;
+        }
         return Math.max(-1, Math.min(1, power));
     }
 
@@ -167,8 +172,11 @@ public final class PedroDrive {
      * Ignores the point's heading and returns zero at distances under half an inch.
      */
     public double turnPowerToward(Pose point) {
+        Objects.requireNonNull(point, "point");
+        foresight("turnPowerToward");
         Pose here = Pose.fromPedro(follower.pose());
-        return here.distanceTo2D(point) < DrivePath.MIN_SEGMENT_INCHES ? 0 : turnPowerTo(here.angleTo(point));
+        double distance = here.distanceTo2D(point);
+        return !(distance >= DrivePath.MIN_SEGMENT_INCHES) ? 0 : turnPowerTo(here.angleTo(point));
     }
 
     /**
