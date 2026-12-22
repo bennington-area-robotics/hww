@@ -15,7 +15,8 @@ import java.util.function.DoubleSupplier;
  * evaluates arrival using its own tolerance.
  */
 public abstract class BasePIDController {
-    private static final double SAME_LOOP_SECONDS = 1e-4;
+    static final double SAME_LOOP_SECONDS = 1e-4;
+    private static final double MAX_DT_SECONDS = 0.1;
 
     private final DoubleSupplier kP, kI, kD;
     private final Feedforward feedforward;
@@ -23,7 +24,7 @@ public abstract class BasePIDController {
     private final DataFilter derivativeFilter;
 
     private double integral;
-    private double lastError;
+    private double lastMeasured;
     private long lastTimeNanos;
     private boolean hasLastSample;
 
@@ -45,7 +46,7 @@ public abstract class BasePIDController {
      */
     public void reset() {
         integral = 0;
-        lastError = 0;
+        lastMeasured = 0;
         hasLastSample = false;
         derivativeFilter.reset();
     }
@@ -55,31 +56,71 @@ public abstract class BasePIDController {
      *
      * @param error      target minus measured, adjusted by the subclass if needed (e.g. wrapped)
      * @param staticTerm extra power toward the target outside the deadband (PID's kS)
-     * @param deadband   within this distance of the target, only the feedforward is applied
+     * @param deadband   within this distance of the target, P, D, and kS turn off and integral stops growing
      * @return the output, also available from {@link #result()}
      */
     protected double step(double target, double measured, double error, double staticTerm, double deadband) {
-        long now = nanoTime();
-        double dt = hasLastSample ? (now - lastTimeNanos) / 1e9 : 0;
-        boolean timeElapsed = hasLastSample && dt >= SAME_LOOP_SECONDS;
+        return stepAt(nanoTime(), target, measured, error, staticTerm, deadband, 0);
+    }
+
+    /** Runs one control step with measurement wrap period {@code period} (0 for non-wrapping). */
+    protected double step(double target, double measured, double error, double staticTerm, double deadband,
+                          double period) {
+        return stepAt(nanoTime(), target, measured, error, staticTerm, deadband, period);
+    }
+
+    double stepAt(long now, double target, double measured, double error, double staticTerm, double deadband,
+                  double period) {
+        if (!Double.isFinite(target) || !Double.isFinite(measured) || !Double.isFinite(error)) {
+            pResult = 0;
+            iResult = 0;
+            dResult = 0;
+            sResult = 0;
+            fResult = 0;
+            result = 0;
+            return 0;
+        }
+        double rawDt = hasLastSample ? (now - lastTimeNanos) / 1e9 : 0;
+        boolean timeElapsed = hasLastSample && rawDt >= SAME_LOOP_SECONDS;
+        double dt = Math.min(rawDt, MAX_DT_SECONDS);
         boolean active = Math.abs(error) > deadband;
 
-        double p = 0, i = 0, d = 0, s = 0;
+        double f = finiteOrZero(feedforward.calculate(target, measured));
+        double p = 0, d = 0, s = 0;
+        double filteredRate = 0;
+        if (timeElapsed) {
+            double deltaMeasured = period > 0 ? wrapDelta(measured - lastMeasured, period) : (measured - lastMeasured);
+            filteredRate = finiteOrZero(derivativeFilter.compute(-deltaMeasured / rawDt));
+        }
+
         if (active) {
-            p = kP.getAsDouble() * error;
+            p = finiteOrZero(kP.getAsDouble() * error);
             if (timeElapsed) {
-                integral = clamp(integral + kI.getAsDouble() * error * dt, integralLimit);
-                d = kD.getAsDouble() * derivativeFilter.compute((error - lastError) / dt);
+                d = finiteOrZero(kD.getAsDouble() * filteredRate);
             } else if (hasLastSample) {
                 d = dResult;
             }
-            i = integral;
-            s = staticTerm;
+            s = finiteOrZero(staticTerm);
+            if (timeElapsed) {
+                double nonIntegral = p + d + s + f;
+                double kiTerm = finiteOrZero(kI.getAsDouble() * error * dt);
+                double candidate = clamp(integral + kiTerm, integralLimit);
+                double unclamped = nonIntegral + candidate;
+                if (unclamped > 1.0 && kiTerm > 0) {
+                    double headroom = Math.max(integral, Math.min(integralLimit, 1.0 - nonIntegral));
+                    integral = clamp(headroom, integralLimit);
+                } else if (unclamped < -1.0 && kiTerm < 0) {
+                    double headroom = Math.min(integral, Math.max(-integralLimit, -1.0 - nonIntegral));
+                    integral = clamp(headroom, integralLimit);
+                } else {
+                    integral = candidate;
+                }
+            }
         }
-        double f = feedforward.calculate(target, measured);
+        double i = integral;
 
         if (!hasLastSample || timeElapsed) {
-            lastError = error;
+            lastMeasured = measured;
             lastTimeNanos = now;
         }
         hasLastSample = true;
@@ -98,7 +139,18 @@ public abstract class BasePIDController {
         return System.nanoTime();
     }
 
+    private static double wrapDelta(double delta, double period) {
+        return delta - period * Math.floor((delta + period / 2) / period);
+    }
+
+    private static double finiteOrZero(double value) {
+        return Double.isFinite(value) ? value : 0;
+    }
+
     private static double clamp(double value, double limit) {
+        if (!Double.isFinite(value)) {
+            return 0;
+        }
         return Math.max(-limit, Math.min(limit, value));
     }
 

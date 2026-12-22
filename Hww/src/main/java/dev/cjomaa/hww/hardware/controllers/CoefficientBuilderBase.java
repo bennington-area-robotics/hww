@@ -2,6 +2,7 @@ package dev.cjomaa.hww.hardware.controllers;
 
 import dev.cjomaa.hww.hardware.filters.DataFilter;
 
+import java.util.Objects;
 import java.util.function.DoubleSupplier;
 
 /**
@@ -38,17 +39,17 @@ public abstract class CoefficientBuilderBase<T extends CoefficientBuilderBase<T>
     }
 
     public T kP(DoubleSupplier kP) {
-        this.kP = kP;
+        this.kP = Objects.requireNonNull(kP, "kP");
         return self();
     }
 
     public T kI(DoubleSupplier kI) {
-        this.kI = kI;
+        this.kI = Objects.requireNonNull(kI, "kI");
         return self();
     }
 
     public T kD(DoubleSupplier kD) {
-        this.kD = kD;
+        this.kD = Objects.requireNonNull(kD, "kD");
         return self();
     }
 
@@ -57,21 +58,25 @@ public abstract class CoefficientBuilderBase<T extends CoefficientBuilderBase<T>
      * adds the terms together, e.g. {@code .feedforward(Feedforward.arm(kG)).feedforward(myTerm)}.
      */
     public T feedforward(Feedforward feedforward) {
+        Objects.requireNonNull(feedforward, "feedforward");
         this.feedforward = this.feedforward == Feedforward.NONE ? feedforward : this.feedforward.plus(feedforward);
         return self();
     }
 
     /**
-     * Smooths the rate of change of error before kD is applied, for noisy sensors such as
+     * Smooths the rate of change of measurement before kD is applied, for noisy sensors such as
      * potentiometers, e.g. {@code new LowPassFilter(0.05)}. Each controller needs its own filter.
      */
     public T derivativeFilter(DataFilter derivativeFilter) {
-        this.derivativeFilter = derivativeFilter;
+        this.derivativeFilter = Objects.requireNonNull(derivativeFilter, "derivativeFilter");
         return self();
     }
 
     /** Largest power the integral term may contribute, either way. Defaults to 1. */
     public T integralLimit(double integralLimit) {
+        if (!Double.isFinite(integralLimit) || integralLimit < 0) {
+            throw new IllegalArgumentException("integralLimit must be finite and 0 or more, not " + integralLimit);
+        }
         this.integralLimit = integralLimit;
         return self();
     }

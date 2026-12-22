@@ -2,13 +2,14 @@ package dev.cjomaa.hww.hardware.controllers;
 
 import dev.cjomaa.hww.hardware.filters.DataFilter;
 
+import java.util.Objects;
 import java.util.function.DoubleSupplier;
 
 /**
  * Position controller with proportional, integral, derivative, static friction, and feedforward terms.
  * Outside the {@link Builder#deadband(double) deadband}, {@code kS} adds power in the direction of the
- * position error. Inside it, only feedforward contributes to output and the integral stops accumulating. A
- * deadband prevents small errors from repeatedly reversing the static friction term.
+ * position error. Inside it, P, D, and {@code kS} turn off and the integral stops accumulating while holding
+ * its accumulated value. A deadband prevents small errors from repeatedly reversing the static friction term.
  * <p>
  * {@code PositionControl} evaluates arrival using its own tolerance. See {@link BasePIDController} for
  * timing and integral limits. The following example calculates motor power directly.
@@ -42,7 +43,7 @@ public class PID extends BasePIDController implements PositionControlAlgorithm {
     @Override
     public double calculate(double target, double measured) {
         double error = wrap(target - measured);
-        return step(target, measured, error, kS.getAsDouble() * Math.signum(error), deadband);
+        return step(target, measured, error, kS.getAsDouble() * Math.signum(error), deadband, period);
     }
 
     @Override
@@ -100,7 +101,7 @@ public class PID extends BasePIDController implements PositionControlAlgorithm {
         }
 
         public Builder kS(DoubleSupplier kS) {
-            this.kS = kS;
+            this.kS = Objects.requireNonNull(kS, "kS");
             return this;
         }
 

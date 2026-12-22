@@ -2,6 +2,7 @@ package dev.cjomaa.hww.hardware.controllers;
 
 import dev.cjomaa.hww.hardware.filters.DataFilter;
 
+import java.util.Objects;
 import java.util.function.DoubleSupplier;
 
 /**
@@ -43,18 +44,23 @@ public class VelocityPID extends BasePIDController implements VelocityControlAlg
      */
     public double calculateFromPosition(double targetVelocity, double position) {
         long now = nanoTime();
+        if (!Double.isFinite(position) || !Double.isFinite(targetVelocity)) {
+            return stepAt(now, targetVelocity, Double.NaN, Double.NaN, 0, 0, 0);
+        }
         if (hasLastPosition) {
             double dt = (now - lastPositionNanos) / 1e9;
-            if (dt > 0) {
+            if (dt >= SAME_LOOP_SECONDS) {
                 currentVelocity = (position - lastPosition) / dt;
+                lastPosition = position;
+                lastPositionNanos = now;
             }
         } else {
             currentVelocity = 0;
+            lastPosition = position;
+            lastPositionNanos = now;
+            hasLastPosition = true;
         }
-        lastPosition = position;
-        lastPositionNanos = now;
-        hasLastPosition = true;
-        return step(targetVelocity, currentVelocity, targetVelocity - currentVelocity, 0, 0);
+        return stepAt(now, targetVelocity, currentVelocity, targetVelocity - currentVelocity, 0, 0, 0);
     }
 
     /** @return the velocity used in the last step, measured or estimated. */
@@ -92,7 +98,7 @@ public class VelocityPID extends BasePIDController implements VelocityControlAlg
         }
 
         public Builder kV(DoubleSupplier kV) {
-            this.kV = kV;
+            this.kV = Objects.requireNonNull(kV, "kV");
             return this;
         }
 
@@ -102,7 +108,7 @@ public class VelocityPID extends BasePIDController implements VelocityControlAlg
         }
 
         public Builder kS(DoubleSupplier kS) {
-            this.kS = kS;
+            this.kS = Objects.requireNonNull(kS, "kS");
             return this;
         }
 
