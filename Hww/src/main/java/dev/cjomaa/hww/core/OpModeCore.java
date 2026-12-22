@@ -79,7 +79,7 @@ public abstract class OpModeCore extends LinearOpMode {
 
     private final Scheduler scheduler = new Scheduler(this::commandFinished);
     private final HookWatchdog watchdog = new HookWatchdog();
-    HandoffDelivery.Offer incomingHandoff;
+    volatile HandoffDelivery.Offer incomingHandoff;
 
     /**
      * @return the last HWW opmode to enter {@link #runOpMode()}, or {@code null} before the first run. The

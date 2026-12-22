@@ -2,26 +2,28 @@ package dev.cjomaa.hww.utilities;
 
 import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 public class Notifier {
+    private final Object lock = new Object();
+    private long generation = 0;
     private boolean notified = false;
     private final Set<Thread> waitingThreads = new HashSet<>();
 
     /**
-     * Clears any previous notification and blocks until {@link #notifyWaitingThreads()} signals this
-     * notifier or the current thread is interrupted.
+     * Blocks until the next {@link #notifyWaitingThreads()} call or until the current thread is interrupted.
      */
     public void await() {
-        synchronized (this) {
-            resetNotification();
+        synchronized (lock) {
+            long seen = generation;
             Thread current = Thread.currentThread();
             waitingThreads.add(current);
             try {
-                while (!notified && !Thread.interrupted()) {
-                    this.wait();
+                while (generation == seen && !current.isInterrupted()) {
+                    lock.wait();
                 }
             } catch (InterruptedException e) {
-                Thread.currentThread().interrupt(); // Preserve interrupt flag
+                current.interrupt(); // Preserve interrupt flag
             } finally {
                 waitingThreads.remove(current);
             }
@@ -29,47 +31,61 @@ public class Notifier {
     }
 
     /**
-     * Clears any previous notification and waits for {@link #notifyWaitingThreads()}, interruption, or
-     * timeout. Thread scheduling can delay the return beyond the timeout.
+     * Waits until the next {@link #notifyWaitingThreads()} call, interruption, or timeout.
+     * Thread scheduling can delay the return beyond the timeout.
      * @param timeoutMs maximum requested wait in milliseconds
      */
     public void await(long timeoutMs) {
-        synchronized (this) {
-            resetNotification();
+        if (timeoutMs <= 0) {
+            return;
+        }
+        synchronized (lock) {
+            long seen = generation;
             Thread current = Thread.currentThread();
             waitingThreads.add(current);
-            long endTime = System.currentTimeMillis() + timeoutMs;
+            long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
             try {
-                while (!notified && !Thread.interrupted()) {
-                    long remaining = endTime - System.currentTimeMillis();
-                    if (remaining <= 0) break;
-                    this.wait(remaining);
+                while (generation == seen && !current.isInterrupted()) {
+                    long remainingNanos = deadlineNanos - System.nanoTime();
+                    if (remainingNanos <= 0) {
+                        break;
+                    }
+                    lock.wait(remainingNanos / 1_000_000L, (int) (remainingNanos % 1_000_000L));
                 }
             } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
+                current.interrupt();
             } finally {
                 waitingThreads.remove(current);
             }
         }
     }
 
-    public synchronized void notifyWaitingThreads() {
-        this.notified = true;
-        this.notifyAll();
-    }
-
-    public synchronized void interruptWaitingThreads() {
-        for (Thread thread : waitingThreads) {
-            thread.interrupt();
+    public void notifyWaitingThreads() {
+        synchronized (lock) {
+            generation++;
+            notified = true;
+            lock.notifyAll();
         }
-        waitingThreads.clear();
     }
 
-    public synchronized boolean isNotified() {
-        return notified;
+    public void interruptWaitingThreads() {
+        synchronized (lock) {
+            for (Thread thread : waitingThreads) {
+                thread.interrupt();
+            }
+            waitingThreads.clear();
+        }
     }
 
-    public synchronized void resetNotification() {
-        this.notified = false;
+    public boolean isNotified() {
+        synchronized (lock) {
+            return notified;
+        }
+    }
+
+    public void resetNotification() {
+        synchronized (lock) {
+            notified = false;
+        }
     }
 }

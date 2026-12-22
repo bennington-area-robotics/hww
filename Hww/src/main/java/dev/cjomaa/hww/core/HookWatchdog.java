@@ -4,6 +4,7 @@ import com.qualcomm.robotcore.util.RobotLog;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
@@ -12,13 +13,23 @@ import java.util.function.LongSupplier;
  * Station displays a warning. Each call to {@code tick()} resets the timer.
  */
 final class HookWatchdog {
+    private static final class Frame {
+        final String hook;
+        final long startedNanos;
+        final long limitNanos;
+        final AtomicBoolean warned = new AtomicBoolean();
+
+        Frame(String hook, long startedNanos, long limitNanos) {
+            this.hook = hook;
+            this.startedNanos = startedNanos;
+            this.limitNanos = limitNanos;
+        }
+    }
+
     private final Consumer<String> warn;
     private final LongSupplier clock;
-    private final Deque<String> running = new ArrayDeque<>();   // touched only on the opmode thread
-    private volatile String current;
-    private volatile long startedNanos;
-    private volatile long limitNanos;
-    private volatile boolean warned;
+    private final Deque<Frame> running = new ArrayDeque<>();   // touched only on the opmode thread
+    private volatile Frame active;
     private volatile boolean stopped;
     private Thread thread;
 
@@ -55,35 +66,35 @@ final class HookWatchdog {
     }
 
     void enter(String hook, long limitMs) {
-        running.push(hook);
-        begin(hook, limitMs);
+        Frame frame = new Frame(hook, clock.getAsLong(), limitMs * 1_000_000L);
+        running.push(frame);
+        active = frame;
     }
 
     void exit() {
         running.pop();
-        String outer = running.peek();
+        Frame outer = running.peek();
         if (outer == null) {
-            current = null;
+            active = null;
         } else {
-            begin(outer, limitNanos / 1_000_000);   // the loop made progress, so the outer hook starts over
+            // The loop made progress, so the outer hook starts over with its own original limit.
+            Frame resumed = new Frame(outer.hook, clock.getAsLong(), outer.limitNanos);
+            running.pop();
+            running.push(resumed);
+            active = resumed;
         }
-    }
-
-    private void begin(String hook, long limitMs) {
-        warned = false;
-        limitNanos = limitMs * 1_000_000L;
-        startedNanos = clock.getAsLong();
-        current = hook;
     }
 
     /** Called by the background thread. */
     void check() {
-        String hook = current;
-        if (hook == null || warned || clock.getAsLong() - startedNanos < limitNanos) {
+        Frame frame = active;
+        if (frame == null || clock.getAsLong() - frame.startedNanos < frame.limitNanos) {
             return;
         }
-        warned = true;
-        warn.accept(hook + " has been running for over " + (limitNanos / 1_000_000_000L)
+        if (!frame.warned.compareAndSet(false, true)) {
+            return;
+        }
+        warn.accept(frame.hook + " has been running for over " + (frame.limitNanos / 1_000_000_000L)
                 + " s, so the loop has stopped. Hooks must return quickly: to wait for something, "
                 + "schedule a command (waitUntil, lift.moveTo, ...) instead of looping.");
     }
