@@ -108,6 +108,40 @@ class ControlsSafetyTest {
     }
 
     @Test
+    void profilePreservedOrPlannedWhenSensorTemporarilyReturnsNan() {
+        double[] pos = {Double.NaN};
+        double[] out = {0};
+        AtomicLong nanos = new AtomicLong(0);
+        PositionControl control = new PositionControl.Builder(
+                Collections.emptyList(), v -> out[0] = v, () -> pos[0], ControlResolution.UNKNOWN, () -> {})
+                .controller(PID.builder().kP(0.01).build())
+                .travel(Travel.clamped(0, 100))
+                .profile(10, 10)
+                .tolerance(1)
+                .clock(nanos::get)
+                .build();
+
+        // Target set while sensor is NaN: defers profile rather than jumping unprofiled on recovery
+        control.setTarget(50);
+        control.update();
+        assertEquals(0.0, out[0], 1e-9);
+
+        // Sensor recovers at position 10 -> profile starts from 10 (not jumping straight to 50)
+        pos[0] = 10;
+        control.update();
+        assertEquals(10.0, control.getSetpoint().getPosition(), 1e-6);
+        assertTrue(control.isBusy());
+
+        // Advance along profile, then sensor drops to NaN while retargeting -> keeps active profile setpoint
+        nanos.addAndGet(500_000_000L);
+        double midPos = control.getSetpoint().getPosition();
+        assertTrue(midPos > 10.0 && midPos < 50.0);
+        pos[0] = Double.NaN;
+        control.setTarget(80);
+        assertEquals(midPos, control.getSetpoint().getPosition(), 1e-6);
+    }
+
+    @Test
     void fusedPositionIgnoresNanReadingsWithoutPoisoningEstimate() {
         double[] rel = {10};
         double[] abs = {10};

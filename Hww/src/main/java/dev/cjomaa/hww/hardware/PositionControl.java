@@ -69,6 +69,7 @@ public final class PositionControl implements Updatable {
     private TrapezoidProfile profile;
     private long profileStartNanos;
     private boolean profileClockStarted;
+    private boolean profilePending;
     private double profileShift;
     private double power;
 
@@ -117,13 +118,19 @@ public final class PositionControl implements Updatable {
         this.requested = target;
         this.target = travel.chooseTarget(target, position, hasTarget ? this.target : Double.NaN);
         this.hasTarget = true;
-        if (isProfiled() && Double.isFinite(position) && Double.isFinite(this.target)) {
-            TrapezoidProfile.State start = isProfileRunning()
-                    ? currentSetpoint()
-                    : new TrapezoidProfile.State(position, 0, 0);
-            startProfile(start.getPosition(), start.getVelocity());
+        if (isProfiled()) {
+            if (Double.isFinite(this.target) && isProfileRunning() && profile != null) {
+                TrapezoidProfile.State start = currentSetpoint();
+                startProfile(start.getPosition(), start.getVelocity());
+            } else if (Double.isFinite(this.target) && Double.isFinite(position)) {
+                startProfile(position, 0);
+            } else {
+                profile = null;
+                profilePending = true;
+            }
         } else {
             profile = null;
+            profilePending = false;
         }
     }
 
@@ -157,6 +164,7 @@ public final class PositionControl implements Updatable {
             manualPower = checkedManualPower(power);
             hasTarget = false;
             profile = null;
+            profilePending = false;
         }
     }
 
@@ -191,6 +199,7 @@ public final class PositionControl implements Updatable {
         manualPower = Double.NaN;
         controller.reset();
         profile = null;
+        profilePending = false;
         requested = Double.NaN;
         target = position;
         hasTarget = true;
@@ -297,6 +306,7 @@ public final class PositionControl implements Updatable {
         enabled = false;
         manualPower = Double.NaN;
         profile = null;
+        profilePending = false;
         power = 0;
         output.accept(0);
     }
@@ -309,7 +319,13 @@ public final class PositionControl implements Updatable {
         enabled = true;
         controller.reset();
         if (hasTarget && isProfiled()) {
-            startProfile(getPosition(), 0);
+            double position = getPosition();
+            if (Double.isFinite(position) && Double.isFinite(target)) {
+                startProfile(position, 0);
+            } else {
+                profile = null;
+                profilePending = true;
+            }
         }
     }
 
@@ -344,6 +360,9 @@ public final class PositionControl implements Updatable {
             if (isProfiled()) {
                 startProfile(position, 0);
             }
+        }
+        if (isProfiled() && profilePending) {
+            startProfile(position, 0);
         }
         if (travel.isContinuous()) {
             // Re-pick the short way only if the mechanism ended up well over half a turn from the
@@ -384,7 +403,7 @@ public final class PositionControl implements Updatable {
     }
 
     private boolean isProfileRunning() {
-        return isProfiled() && profile != null && !profile.isFinished(elapsedSeconds());
+        return isProfiled() && (profilePending || (profile != null && !profile.isFinished(elapsedSeconds())));
     }
 
     private TrapezoidProfile.State currentSetpoint() {
@@ -397,6 +416,7 @@ public final class PositionControl implements Updatable {
     private void startProfile(double startPosition, double startVelocity) {
         profile = new TrapezoidProfile(maxVelocity, maxAcceleration, startPosition, startVelocity, target);
         profileClockStarted = false;
+        profilePending = false;
         profileShift = 0;
     }
 
