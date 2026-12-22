@@ -37,7 +37,10 @@ public final class TeleOpDrive implements Command {
 
     @Override
     public void start() {
-        // Nothing to set up: update() reads the sticks and drives.
+        // Release any pose hold left by a finished path or turn so turnPowerTo() works on the first loop.
+        if (drive.follower.holding()) {
+            drive.follower.stop();
+        }
     }
 
     @Override

@@ -66,6 +66,10 @@ public abstract class Robot {
         }
     }
 
+    /** Framework cleanup when the opmode ends, after commands are canceled. */
+    void frameworkStop() {
+    }
+
     /** @return the estimated field pose, or {@code null} if the robot does not track its pose */
     public Pose getPose() {
         return null;

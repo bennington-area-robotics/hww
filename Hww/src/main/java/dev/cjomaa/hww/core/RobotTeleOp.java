@@ -95,4 +95,12 @@ public abstract class RobotTeleOp<R extends Robot> extends TeleOpCore {
     final void robotTick(boolean started) {
         robot.frameworkUpdate(started);
     }
+
+    @Override
+    final void robotStop() {
+        super.robotStop();
+        if (robot != null) {
+            robot.frameworkStop();
+        }
+    }
 }

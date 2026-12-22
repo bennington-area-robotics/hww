@@ -50,6 +50,11 @@ public abstract class PedroRobot extends Robot {
         super.frameworkUpdate(started);
     }
 
+    @Override
+    void frameworkStop() {
+        drive.follower.stop();
+    }
+
     /** @return the follower's pose. */
     @Override
     public Pose getPose() {
