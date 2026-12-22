@@ -3,6 +3,7 @@ package dev.cjomaa.hww.hardware.limelight;
 import androidx.annotation.NonNull;
 import com.qualcomm.hardware.limelightvision.LLResultTypes;
 import dev.cjomaa.hww.utilities.Pose;
+import org.firstinspires.ftc.robotcore.external.navigation.Pose3D;
 
 import java.util.Locale;
 
@@ -37,27 +38,35 @@ public final class Fiducial extends LimelightTarget {
 
     /** @return where the tag is relative to the camera. */
     public Pose getTargetPoseCameraSpace() {
-        return Pose.from(raw.getTargetPoseCameraSpace());
+        return requirePose(raw.getTargetPoseCameraSpace(), "targetPoseCameraSpace");
     }
 
     /** @return where the tag is relative to the robot, using the camera pose configured on the Limelight. */
     public Pose getTargetPoseRobotSpace() {
-        return Pose.from(raw.getTargetPoseRobotSpace());
+        return requirePose(raw.getTargetPoseRobotSpace(), "targetPoseRobotSpace");
     }
 
     /** @return the robot's field pose estimated from this tag alone. */
     public Pose getRobotPoseFieldSpace() {
-        return Pose.from(raw.getRobotPoseFieldSpace());
+        return requirePose(raw.getRobotPoseFieldSpace(), "robotPoseFieldSpace");
     }
 
     /** @return where the robot is relative to the tag. */
     public Pose getRobotPoseTargetSpace() {
-        return Pose.from(raw.getRobotPoseTargetSpace());
+        return requirePose(raw.getRobotPoseTargetSpace(), "robotPoseTargetSpace");
     }
 
     /** @return where the camera is relative to the tag. */
     public Pose getCameraPoseTargetSpace() {
-        return Pose.from(raw.getCameraPoseTargetSpace());
+        return requirePose(raw.getCameraPoseTargetSpace(), "cameraPoseTargetSpace");
+    }
+
+    private Pose requirePose(Pose3D pose, String name) {
+        if (pose == null) {
+            throw new IllegalStateException("Fiducial " + getId() + " has no " + name
+                    + "; check the Limelight pipeline and field map.");
+        }
+        return Pose.from(pose);
     }
 
     @NonNull

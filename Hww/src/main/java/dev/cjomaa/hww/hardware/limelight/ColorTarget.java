@@ -3,6 +3,7 @@ package dev.cjomaa.hww.hardware.limelight;
 import androidx.annotation.NonNull;
 import com.qualcomm.hardware.limelightvision.LLResultTypes;
 import dev.cjomaa.hww.utilities.Pose;
+import org.firstinspires.ftc.robotcore.external.navigation.Pose3D;
 
 import java.util.Locale;
 
@@ -23,23 +24,31 @@ public final class ColorTarget extends LimelightTarget {
     }
 
     public Pose getTargetPoseCameraSpace() {
-        return Pose.from(raw.getTargetPoseCameraSpace());
+        return requirePose(raw.getTargetPoseCameraSpace(), "targetPoseCameraSpace");
     }
 
     public Pose getTargetPoseRobotSpace() {
-        return Pose.from(raw.getTargetPoseRobotSpace());
+        return requirePose(raw.getTargetPoseRobotSpace(), "targetPoseRobotSpace");
     }
 
     public Pose getRobotPoseFieldSpace() {
-        return Pose.from(raw.getRobotPoseFieldSpace());
+        return requirePose(raw.getRobotPoseFieldSpace(), "robotPoseFieldSpace");
     }
 
     public Pose getRobotPoseTargetSpace() {
-        return Pose.from(raw.getRobotPoseTargetSpace());
+        return requirePose(raw.getRobotPoseTargetSpace(), "robotPoseTargetSpace");
     }
 
     public Pose getCameraPoseTargetSpace() {
-        return Pose.from(raw.getCameraPoseTargetSpace());
+        return requirePose(raw.getCameraPoseTargetSpace(), "cameraPoseTargetSpace");
+    }
+
+    private static Pose requirePose(Pose3D pose, String name) {
+        if (pose == null) {
+            throw new IllegalStateException("ColorTarget has no " + name
+                    + "; check that the Limelight pipeline has 3D enabled.");
+        }
+        return Pose.from(pose);
     }
 
     @NonNull

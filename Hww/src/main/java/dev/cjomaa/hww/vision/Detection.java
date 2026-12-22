@@ -33,15 +33,19 @@ public class Detection {
     /** @return the cluster or tag name, or "Tag " followed by the ID for a tag without metadata. */
     public String getName() {
         if (isCluster()) {
-            return ((AprilTagClusterDetection) tagDetection).metadata.name;
+            AprilTagClusterDetection cluster = (AprilTagClusterDetection) tagDetection;
+            return cluster.metadata != null && cluster.metadata.name != null ? cluster.metadata.name : "Cluster";
         }
-        AprilTagSingleDetection single = (AprilTagSingleDetection) tagDetection;
-        return single.metadata == null ? "Tag " + single.id : single.metadata.name;
+        if (tagDetection instanceof AprilTagSingleDetection) {
+            AprilTagSingleDetection single = (AprilTagSingleDetection) tagDetection;
+            return single.metadata != null && single.metadata.name != null ? single.metadata.name : "Tag " + single.id;
+        }
+        return "Tag";
     }
 
     /** @return the single tag's ID, or -1 for a cluster. Use {@link #getName()} to identify a cluster. */
     public int getId() {
-        return isCluster() ? -1 : ((AprilTagSingleDetection) tagDetection).id;
+        return tagDetection instanceof AprilTagSingleDetection ? ((AprilTagSingleDetection) tagDetection).id : -1;
     }
 
     /** @return whether a single tag has a robot pose. BIOBUZZ clusters move on the field. */
@@ -74,12 +78,12 @@ public class Detection {
         Detection other = (Detection) obj;
         if (isCluster() != other.isCluster())
             return false;
-        return isCluster() ? getName().equals(other.getName()) : getId() == other.getId();
+        return isCluster() ? Objects.equals(getName(), other.getName()) : getId() == other.getId();
     }
 
     @Override
     public int hashCode() {
-        return isCluster() ? getName().hashCode() : Integer.hashCode(getId());
+        return isCluster() ? Objects.hashCode(getName()) : Integer.hashCode(getId());
     }
 
     @NonNull
