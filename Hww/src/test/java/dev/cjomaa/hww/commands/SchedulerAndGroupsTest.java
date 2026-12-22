@@ -6,8 +6,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -254,6 +256,34 @@ class SchedulerAndGroupsTest {
         Command selected = select(() -> "a", mutable);
         mutable.clear();
         assertTrue(selected.requirements().contains(req));
+    }
+
+    @Test
+    void selectPreservesCustomMapLookupSemantics() {
+        Scheduler scheduler = new Scheduler();
+        AtomicBoolean ranSorted = new AtomicBoolean();
+        Map<String, Action> caseInsensitive = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        caseInsensitive.put("LOW", () -> ranSorted.set(true));
+        Command sortedSelect = select(() -> "low", caseInsensitive);
+        caseInsensitive.clear();
+
+        scheduler.schedule(sortedSelect);
+        scheduler.update();
+        assertTrue(ranSorted.get());
+
+        AtomicBoolean ranFirst = new AtomicBoolean();
+        AtomicBoolean ranSecond = new AtomicBoolean();
+        String k1 = new String("same");
+        String k2 = new String("same");
+        Map<String, Action> identity = new IdentityHashMap<>();
+        identity.put(k1, () -> ranFirst.set(true));
+        identity.put(k2, () -> ranSecond.set(true));
+        Command identitySelect = select(() -> k2, identity);
+
+        scheduler.schedule(identitySelect);
+        scheduler.update();
+        assertFalse(ranFirst.get());
+        assertTrue(ranSecond.get());
     }
 
     @Test

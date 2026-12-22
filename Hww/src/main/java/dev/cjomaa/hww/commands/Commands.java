@@ -1,10 +1,13 @@
 package dev.cjomaa.hww.commands;
 
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
@@ -131,10 +134,18 @@ public final class Commands {
      * Reads {@code key} at start and runs the matching action. An unmapped key completes immediately. The
      * scheduler reserves the requirements of all choices.
      */
+    @SuppressWarnings("unchecked")
     public static <K> Command select(Supplier<K> key, Map<K, ? extends Action> choices) {
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(choices, "choices");
-        Map<K, Command> copy = new HashMap<>();
+        Map<K, Command> copy;
+        if (choices instanceof SortedMap) {
+            copy = new TreeMap<>(((SortedMap<K, ? extends Action>) choices).comparator());
+        } else if (choices instanceof IdentityHashMap) {
+            copy = new IdentityHashMap<>(choices.size());
+        } else {
+            copy = new HashMap<>(choices.size());
+        }
         Set<Object> requirements = new LinkedHashSet<>();
         for (Map.Entry<K, ? extends Action> entry : choices.entrySet()) {
             Action choice = Objects.requireNonNull(entry.getValue(),
