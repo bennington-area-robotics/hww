@@ -25,6 +25,8 @@ public class SmartCameraColorSensor extends Device implements AutoCloseable {
     private DataFilter valueFilter = DataFilter.NONE;
     private PredominantColorProcessor.Result lastAnalysis;
     private CameraColorReading lastReading;
+    private Runnable releaseOwnership = () -> {};
+    private boolean closed;
 
     SmartCameraColorSensor(SmartCamera camera) {
         this(camera, DEFAULT_ROI);
@@ -120,12 +122,20 @@ public class SmartCameraColorSensor extends Device implements AutoCloseable {
         );
     }
 
+    void onCloseRelease(Runnable releaseOwnership) {
+        this.releaseOwnership = releaseOwnership;
+    }
+
     @Override
     public void close() {
+        if (closed) {
+            return;
+        }
+        closed = true;
         try {
             visionPortal.close();
         } finally {
-            camera.releasePortal("color sensor");
+            releaseOwnership.run();
         }
     }
 

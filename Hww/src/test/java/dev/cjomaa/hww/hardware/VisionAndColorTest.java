@@ -66,10 +66,30 @@ class VisionAndColorTest {
         IllegalStateException ex = assertThrows(IllegalStateException.class, camera::getResolution);
         assertTrue(ex.getMessage().contains("Webcam 1"));
 
-        camera.registerPortal("AprilTagReader", () -> {});
+        Runnable releaseFirst = camera.registerPortal("AprilTagReader", () -> {});
         assertThrows(IllegalStateException.class, () -> camera.registerPortal("color sensor", () -> {}));
-        camera.releasePortal("AprilTagReader");
-        assertDoesNotThrow(() -> camera.registerPortal("color sensor", () -> {}));
+        releaseFirst.run();
+        Runnable releaseSecond = camera.registerPortal("color sensor", () -> {});
+        // Re-running an old release handle must NOT release the replacement owner
+        releaseFirst.run();
+        assertThrows(IllegalStateException.class, () -> camera.registerPortal("AprilTagReader", () -> {}));
+        releaseSecond.run();
+        assertDoesNotThrow(() -> camera.registerPortal("AprilTagReader", () -> {}));
+    }
+
+    @Test
+    void limelightRejectsNonFiniteMaxResultAgeAtSetter() {
+        com.qualcomm.hardware.limelightvision.Limelight3A raw =
+                mock(com.qualcomm.hardware.limelightvision.Limelight3A.class);
+        SmartLimelight3A limelight = new SmartLimelight3A("limelight", raw);
+        try {
+            assertThrows(IllegalArgumentException.class,
+                    () -> limelight.setMaxResultAgeMs(Double.POSITIVE_INFINITY));
+            assertThrows(IllegalArgumentException.class,
+                    () -> limelight.setMaxResultAgeMs(Double.NaN));
+        } finally {
+            limelight.stopBackgroundWork();
+        }
     }
 
     @Test

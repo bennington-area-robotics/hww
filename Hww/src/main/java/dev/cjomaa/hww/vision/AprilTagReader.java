@@ -23,13 +23,13 @@ import java.util.stream.Collectors;
 public class AprilTagReader implements AutoCloseable {
     private static final String PORTAL_OWNER = "AprilTagReader";
 
-    private final SmartCamera camera;
     private final AprilTagProcessor aprilTag;
     private final VisionPortal visionPortal;
+    private final Runnable releasePortal;
     private boolean closed;
 
     public AprilTagReader(SmartCamera camera) {
-        this.camera = Objects.requireNonNull(camera, "camera");
+        Objects.requireNonNull(camera, "camera");
         this.aprilTag = new AprilTagProcessor.Builder()
                 .setCameraPose(camera.getPosition(), camera.getAngles())
                 .setOutputUnits(DistanceUnit.INCH, AngleUnit.DEGREES)
@@ -40,7 +40,7 @@ public class AprilTagReader implements AutoCloseable {
                 .addProcessor(aprilTag)
                 .build();
         try {
-            camera.registerPortal(PORTAL_OWNER, this::close);
+            this.releasePortal = camera.registerPortal(PORTAL_OWNER, this::close);
         } catch (RuntimeException e) {
             visionPortal.close();
             throw e;
@@ -70,7 +70,7 @@ public class AprilTagReader implements AutoCloseable {
         try {
             visionPortal.close();
         } finally {
-            camera.releasePortal(PORTAL_OWNER);
+            releasePortal.run();
         }
     }
 }

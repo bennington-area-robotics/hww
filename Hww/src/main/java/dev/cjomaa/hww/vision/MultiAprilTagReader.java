@@ -23,25 +23,26 @@ import java.util.stream.Collectors;
 public class MultiAprilTagReader implements AutoCloseable {
     private static final String PORTAL_OWNER = "MultiAprilTagReader";
 
-    private final List<SmartCamera> cameras;
     private final List<AprilTagProcessor> processors;
     private final List<VisionPortal> portals;
+    private final List<Runnable> portalClosers;
     private boolean closed;
 
     public MultiAprilTagReader(List<SmartCamera> cameras) {
         Objects.requireNonNull(cameras, "cameras");
-        this.cameras = new ArrayList<>(cameras.size());
+        List<SmartCamera> cameraList = new ArrayList<>(cameras.size());
         for (SmartCamera camera : cameras) {
-            this.cameras.add(Objects.requireNonNull(camera, "camera"));
+            cameraList.add(Objects.requireNonNull(camera, "camera"));
         }
-        processors = new ArrayList<>(this.cameras.size());
-        portals = new ArrayList<>(this.cameras.size());
-        int[] viewIds = this.cameras.isEmpty() ? null
-                : VisionPortal.makeMultiPortalView(this.cameras.size(), VisionPortal.MultiPortalLayout.VERTICAL);
+        processors = new ArrayList<>(cameraList.size());
+        portals = new ArrayList<>(cameraList.size());
+        portalClosers = new ArrayList<>(cameraList.size());
+        int[] viewIds = cameraList.isEmpty() ? null
+                : VisionPortal.makeMultiPortalView(cameraList.size(), VisionPortal.MultiPortalLayout.VERTICAL);
 
         try {
-            for (int i = 0; i < this.cameras.size(); i++) {
-                SmartCamera camera = this.cameras.get(i);
+            for (int i = 0; i < cameraList.size(); i++) {
+                SmartCamera camera = cameraList.get(i);
                 Pose cameraPose = camera.getPose();
                 CameraName camName = camera.getRaw();
 
@@ -63,7 +64,23 @@ public class MultiAprilTagReader implements AutoCloseable {
 
                 VisionPortal portal = builder.build();
                 portals.add(portal);
-                camera.registerPortal(PORTAL_OWNER, () -> closePortal(portal, camera));
+                Runnable[] release = new Runnable[1];
+                boolean[] portalClosed = new boolean[1];
+                Runnable closer = () -> {
+                    if (portalClosed[0]) {
+                        return;
+                    }
+                    portalClosed[0] = true;
+                    try {
+                        portal.close();
+                    } finally {
+                        if (release[0] != null) {
+                            release[0].run();
+                        }
+                    }
+                };
+                portalClosers.add(closer);
+                release[0] = camera.registerPortal(PORTAL_OWNER, closer);
             }
         } catch (RuntimeException e) {
             close();
@@ -122,9 +139,9 @@ public class MultiAprilTagReader implements AutoCloseable {
         }
         closed = true;
         RuntimeException failure = null;
-        for (int i = 0; i < portals.size(); i++) {
+        for (Runnable closer : portalClosers) {
             try {
-                closePortal(portals.get(i), cameras.get(i));
+                closer.run();
             } catch (RuntimeException e) {
                 if (failure == null) {
                     failure = e;
@@ -135,14 +152,6 @@ public class MultiAprilTagReader implements AutoCloseable {
         }
         if (failure != null) {
             throw failure;
-        }
-    }
-
-    private static void closePortal(VisionPortal portal, SmartCamera camera) {
-        try {
-            portal.close();
-        } finally {
-            camera.releasePortal(PORTAL_OWNER);
         }
     }
 }

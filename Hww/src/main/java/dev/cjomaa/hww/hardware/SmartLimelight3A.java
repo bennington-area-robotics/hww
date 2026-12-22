@@ -241,8 +241,8 @@ public class SmartLimelight3A extends Device implements WrappedDevice<Limelight3
      * @throws IllegalArgumentException if {@code maxAgeMs} is not positive
      */
     public void setMaxResultAgeMs(double maxAgeMs) {
-        if (!(maxAgeMs > 0)) {
-            throw new IllegalArgumentException("maxAgeMs must be positive");
+        if (!Double.isFinite(maxAgeMs) || !(maxAgeMs > 0)) {
+            throw new IllegalArgumentException("maxAgeMs must be positive and finite, not " + maxAgeMs);
         }
         maxResultAgeMs = maxAgeMs;
         lastResult = null;

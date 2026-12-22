@@ -31,6 +31,7 @@ public class SmartCamera extends Device implements CameraName, WrappedDevice<Cam
     private final Pose pose;
     private final BiConsumer<String, Runnable> onClose;
     private String activePortalOwner;
+    private Object activePortalToken;
     private SmartCameraColorSensor colorSensor;
     private ImageRegion colorSensorRegion;
 
@@ -80,9 +81,19 @@ public class SmartCamera extends Device implements CameraName, WrappedDevice<Cam
     public SmartCameraColorSensor asColorSensor(ImageRegion roi) {
         if (colorSensor == null) {
             checkPortalAvailable("color sensor");
-            colorSensor = roi == null ? new SmartCameraColorSensor(this) : new SmartCameraColorSensor(this, roi);
+            SmartCameraColorSensor created = roi == null
+                    ? new SmartCameraColorSensor(this)
+                    : new SmartCameraColorSensor(this, roi);
+            colorSensor = created;
             colorSensorRegion = roi;
-            registerPortal("color sensor", colorSensor::close);
+            Runnable release = registerPortal("color sensor", created::close);
+            created.onCloseRelease(() -> {
+                if (colorSensor == created) {
+                    colorSensor = null;
+                    colorSensorRegion = null;
+                }
+                release.run();
+            });
         } else if (roi != colorSensorRegion) {
             throw new IllegalStateException(getName() + " already has a color sensor with a different region."
                     + " A camera can only run one; create it once and share it.");
@@ -93,29 +104,31 @@ public class SmartCamera extends Device implements CameraName, WrappedDevice<Cam
     /**
      * Reserves this camera for a {@code VisionPortal} owner and registers its close action with
      * {@link Hardware}. Throws if another portal already owns this camera.
+     *
+     * @return a token-scoped release callback for this specific reservation
      */
-    public void registerPortal(String owner, Runnable closeAction) {
+    public Runnable registerPortal(String owner, Runnable closeAction) {
         Objects.requireNonNull(owner, "owner");
         Objects.requireNonNull(closeAction, "closeAction");
         checkPortalAvailable(owner);
+        Object token = new Object();
         activePortalOwner = owner;
+        activePortalToken = token;
+        Runnable release = () -> releasePortalToken(token);
         onClose.accept(getName() + " " + owner, () -> {
             try {
                 closeAction.run();
             } finally {
-                releasePortal(owner);
+                release.run();
             }
         });
+        return release;
     }
 
-    /** Releases portal ownership when a vision reader or color sensor closes. */
-    public void releasePortal(String owner) {
-        if (Objects.equals(activePortalOwner, owner)) {
+    private void releasePortalToken(Object token) {
+        if (activePortalToken == token) {
+            activePortalToken = null;
             activePortalOwner = null;
-        }
-        if ("color sensor".equals(owner)) {
-            colorSensor = null;
-            colorSensorRegion = null;
         }
     }
 
