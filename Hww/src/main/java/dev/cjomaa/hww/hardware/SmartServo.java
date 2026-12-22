@@ -49,6 +49,7 @@ public class SmartServo extends Device implements Servo, WrappedDevice<Servo> {
     @Override
     public void setDirection(Direction direction) {
         baseServo.setDirection(direction);
+        positionCache.invalidateCache();
     }
 
     /**
@@ -94,6 +95,7 @@ public class SmartServo extends Device implements Servo, WrappedDevice<Servo> {
     @Override
     public void scaleRange(double min, double max) {
         baseServo.scaleRange(min, max);
+        positionCache.invalidateCache();
     }
 
     /**
@@ -134,6 +136,7 @@ public class SmartServo extends Device implements Servo, WrappedDevice<Servo> {
     @Override
     public void resetDeviceConfigurationForOpMode() {
         baseServo.resetDeviceConfigurationForOpMode();
+        positionCache.invalidateCache();
     }
 
     /**

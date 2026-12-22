@@ -149,6 +149,9 @@ public final class HubPositionControl implements Updatable {
      * target or manual power was set, the mechanism holds here.
      */
     public void resetPosition(double position) {
+        if (!Double.isFinite(position)) {
+            throw new IllegalArgumentException(motor.getName() + ": position must be a number, not " + position);
+        }
         offset += position - getPosition();
         if (hasTarget || isManual()) {
             setTarget(position);
@@ -215,8 +218,9 @@ public final class HubPositionControl implements Updatable {
         }
     }
 
-    /** After the hub's count is reset, sends the target in the new count straight away. */
-    void resendTarget() {
+    /** After the hub's count is reset, sends the target in the new count and re-applies power on the next update. */
+    void onHubReset() {
+        sentPower = Double.NaN;
         if (running && hasTarget) {
             sentTarget = motor.toSdkTarget(targetTicks());
             raw.setTargetPosition(sentTarget);
@@ -224,11 +228,12 @@ public final class HubPositionControl implements Updatable {
     }
 
     private int targetTicks() {
-        return (int) Math.round((target - offset) / unitsPerTick);
+        long ticks = Math.round((target - offset) / unitsPerTick);
+        return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, ticks));
     }
 
     private int toleranceTicks() {
-        long ticks = Math.round(tolerance / Math.abs(unitsPerTick));
+        long ticks = (long) Math.floor(tolerance / Math.abs(unitsPerTick));
         return (int) Math.max(0, Math.min(65535, ticks));
     }
 
@@ -249,8 +254,10 @@ public final class HubPositionControl implements Updatable {
          * {@code GoBilda.yellowJacket(312).degreesPerTick()}. Defaults to 1 (ticks).
          */
         public Builder unitsPerTick(double unitsPerTick) {
-            if (unitsPerTick == 0 || !Double.isFinite(unitsPerTick)) {
-                throw new IllegalArgumentException("unitsPerTick must be non-zero");
+            if (!Double.isFinite(unitsPerTick) || !(unitsPerTick > 0)) {
+                throw new IllegalArgumentException(
+                        "unitsPerTick must be positive and finite, not " + unitsPerTick
+                                + ". Reverse the motor direction instead.");
             }
             this.unitsPerTick = unitsPerTick;
             return this;
@@ -265,8 +272,8 @@ public final class HubPositionControl implements Updatable {
          * is below half a tick.
          */
         public Builder tolerance(double tolerance) {
-            if (!(tolerance >= 0)) {
-                throw new IllegalArgumentException("tolerance must be 0 or more");
+            if (!Double.isFinite(tolerance) || !(tolerance >= 0)) {
+                throw new IllegalArgumentException("tolerance must be finite and 0 or more, not " + tolerance);
             }
             this.tolerance = tolerance;
             return this;
@@ -348,7 +355,8 @@ public final class HubPositionControl implements Updatable {
             Hardware owner = Device.claimForControl(Collections.singletonList(motor));
             motor.useRawPower();
             HubPositionControl control = new HubPositionControl(this);
-            motor.setHubPositionControl(control);
+            control.gains.prefetch(control.raw);
+            motor.setOnHubReset(control::onHubReset);
             if (owner != null) {
                 owner.register(control);
             }

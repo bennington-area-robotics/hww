@@ -59,6 +59,7 @@ public class Hardware {
     private final List<Map.Entry<String, Runnable>> closeActions = new ArrayList<>();
     private final List<Updatable> controls = new ArrayList<>();
     private final BatteryMonitor battery = new BatteryMonitor(this::readBatteryVoltage, System::nanoTime);
+    private Caching.Strategy defaultCachingStrategy;
     private long loop;
     /** Registry key for a Limelight that {@link #limelight()} is still looking for. */
     private static final Object USB_LIMELIGHT_SEARCH = new Object();
@@ -358,6 +359,7 @@ public class Hardware {
     }
 
     public void setCachingStrategy(Caching.Strategy strategy) {
+        defaultCachingStrategy = Objects.requireNonNull(strategy, "strategy");
         caches.forEach(caching -> caching.setStrategy(strategy));
     }
 
@@ -394,6 +396,9 @@ public class Hardware {
         }
         T device = factory.get();
         device.setOwner(this);
+        if (defaultCachingStrategy != null) {
+            device.setCachingStrategy(defaultCachingStrategy);
+        }
         devices.put(key, device);
         caches.addAll(device.getCaches());
         return device;

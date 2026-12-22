@@ -29,7 +29,10 @@ import com.qualcomm.robotcore.hardware.configuration.typecontainers.UserConfigur
 import dev.cjomaa.hww.hardware.ConfiguredPorts.Kind;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -54,6 +57,7 @@ public final class Hub {
     private final LynxModule module;
     private final String name;
     private final boolean controlHub;
+    private final Map<Port, Class<? extends Device>> claimedPorts = new HashMap<>();
 
     Hub(Hardware hardware, HardwareMap hardwareMap, ConfiguredPorts configuredPorts, LynxModule module,
         boolean controlHub) {
@@ -62,7 +66,8 @@ public final class Hub {
         this.configuredPorts = configuredPorts;
         this.module = module;
         this.controlHub = controlHub;
-        this.name = hardwareMap.getNamesOf(module).iterator().next();
+        Iterator<String> names = hardwareMap.getNamesOf(module).iterator();
+        this.name = names.hasNext() ? names.next() : (controlHub ? "Control Hub" : "Expansion Hub");
     }
 
     /** @return the hub's name in the robot configuration, e.g. "Control Hub" or "Expansion Hub 2". */
@@ -117,10 +122,13 @@ public final class Hub {
         if (configured != null) {
             return hardware.servo(configured);
         }
-        return hardware.obtain(SmartServo.class, new Port(Kind.SERVO, port), () -> new SmartServo(
+        Port key = checkPortType(Kind.SERVO, port, SmartServo.class);
+        SmartServo servo = hardware.obtain(SmartServo.class, key, () -> new SmartServo(
                 new ServoImplEx(controller(ServoControllerEx.class), port,
                         ServoConfigurationType.getStandardServoType()),
                 label(Kind.SERVO, port)));
+        claimedPorts.put(key, SmartServo.class);
+        return servo;
     }
 
     public SmartCRServo crServo(int port) {
@@ -128,11 +136,14 @@ public final class Hub {
         if (configured != null) {
             return hardware.crServo(configured);
         }
-        return hardware.obtain(SmartCRServo.class, new Port(Kind.SERVO, port), () -> new SmartCRServo(
+        Port key = checkPortType(Kind.SERVO, port, SmartCRServo.class);
+        SmartCRServo crServo = hardware.obtain(SmartCRServo.class, key, () -> new SmartCRServo(
                 new CRServoImplEx(controller(ServoControllerEx.class), port, DcMotorSimple.Direction.FORWARD,
                         (ServoConfigurationType) ConfigurationTypeManager.getInstance()
                                 .userTypeFromClass(ConfigurationType.DeviceFlavor.SERVO, CRServo.class)),
                 label(Kind.SERVO, port)));
+        claimedPorts.put(key, SmartCRServo.class);
+        return crServo;
     }
 
     /** The CR servos on these ports as one {@link CRServoGroup}. For a group across two hubs, use {@link CRServoGroup#of}. */
@@ -159,9 +170,12 @@ public final class Hub {
         if (configured != null) {
             return hardware.digital(configured);
         }
-        return hardware.obtain(SmartDigitalChannel.class, new Port(Kind.DIGITAL, port), () -> new SmartDigitalChannel(
+        Port key = checkPortType(Kind.DIGITAL, port, SmartDigitalChannel.class);
+        SmartDigitalChannel channel = hardware.obtain(SmartDigitalChannel.class, key, () -> new SmartDigitalChannel(
                 new DigitalChannelImpl(controller(DigitalChannelController.class), port),
                 label(Kind.DIGITAL, port)));
+        claimedPorts.put(key, SmartDigitalChannel.class);
+        return channel;
     }
 
     /**
@@ -173,12 +187,15 @@ public final class Hub {
         if (configured != null) {
             return hardware.touchSensor(configured);
         }
-        return hardware.obtain(SmartTouchSensor.class, new Port(Kind.DIGITAL, port), () -> {
-            RevTouchSensor sensor = new RevTouchSensor(controller(DigitalChannelController.class), port);
+        Port key = checkPortType(Kind.DIGITAL, port, SmartTouchSensor.class);
+        SmartTouchSensor sensor = hardware.obtain(SmartTouchSensor.class, key, () -> {
+            RevTouchSensor raw = new RevTouchSensor(controller(DigitalChannelController.class), port);
             // Sets the pin to input, which the SDK only does for configured sensors.
-            sensor.resetDeviceConfigurationForOpMode();
-            return new SmartTouchSensor(sensor, label(Kind.DIGITAL, port));
+            raw.resetDeviceConfigurationForOpMode();
+            return new SmartTouchSensor(raw, label(Kind.DIGITAL, port));
         });
+        claimedPorts.put(key, SmartTouchSensor.class);
+        return sensor;
     }
 
     /**
@@ -198,6 +215,8 @@ public final class Hub {
 
     private SmartColorSensor colorSensor(int bus, Class<? extends NormalizedColorSensor> requiredType,
                                          Class<? extends NormalizedColorSensor> typeToCreate) {
+        Objects.requireNonNull(requiredType, "sensorType");
+        Objects.requireNonNull(typeToCreate, "sensorType");
         String configured = configuredColorSensor(bus);
         if (configured != null) {
             SmartColorSensor sensor = hardware.colorSensor(configured);
@@ -209,9 +228,14 @@ public final class Hub {
             }
             return sensor;
         }
-        return hardware.obtain(SmartColorSensor.class, new Port(Kind.I2C, bus), () -> new SmartColorSensor(
-                createI2cDevice(typeToCreate, bus),
-                label(Kind.I2C, bus)));
+        SmartColorSensor sensor = hardware.obtain(SmartColorSensor.class, new Port(Kind.I2C, bus),
+                () -> new SmartColorSensor(createI2cDevice(typeToCreate, bus), label(Kind.I2C, bus)));
+        if (!requiredType.isInstance(sensor.getRaw())) {
+            throw new IllegalArgumentException(String.format(
+                    "%s I2C bus %d already has a %s, not a %s.",
+                    name, bus, sensor.getRaw().getClass().getSimpleName(), requiredType.getSimpleName()));
+        }
+        return sensor;
     }
 
     @Override
@@ -240,6 +264,17 @@ public final class Hub {
                     name, bus, colorSensors));
         }
         return colorSensors.isEmpty() ? null : colorSensors.get(0);
+    }
+
+    private Port checkPortType(Kind kind, int port, Class<? extends Device> type) {
+        Port key = new Port(kind, port);
+        Class<? extends Device> existing = claimedPorts.get(key);
+        if (existing != null && existing != type) {
+            throw new IllegalStateException(String.format(
+                    "%s is already in use as a %s, so it can't also be used as a %s.",
+                    label(kind, port), existing.getSimpleName(), type.getSimpleName()));
+        }
+        return key;
     }
 
     private void checkPort(Kind kind, int port) {
