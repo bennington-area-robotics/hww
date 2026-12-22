@@ -90,7 +90,7 @@ public abstract class BasePIDController {
         double filteredRate = 0;
         if (timeElapsed) {
             double deltaMeasured = period > 0 ? wrapDelta(measured - lastMeasured, period) : (measured - lastMeasured);
-            filteredRate = finiteOrZero(derivativeFilter.compute(-deltaMeasured / dt));
+            filteredRate = finiteOrZero(derivativeFilter.compute(-deltaMeasured / rawDt));
         }
 
         if (active) {
@@ -102,11 +102,17 @@ public abstract class BasePIDController {
             }
             s = finiteOrZero(staticTerm);
             if (timeElapsed) {
+                double nonIntegral = p + d + s + f;
                 double kiTerm = finiteOrZero(kI.getAsDouble() * error * dt);
                 double candidate = clamp(integral + kiTerm, integralLimit);
-                double unclamped = p + candidate + d + s + f;
-                boolean saturatingFurther = Math.abs(unclamped) > 1.0 && Math.signum(kiTerm) == Math.signum(unclamped);
-                if (!saturatingFurther) {
+                double unclamped = nonIntegral + candidate;
+                if (unclamped > 1.0 && kiTerm > 0) {
+                    double headroom = Math.max(integral, Math.min(integralLimit, 1.0 - nonIntegral));
+                    integral = clamp(headroom, integralLimit);
+                } else if (unclamped < -1.0 && kiTerm < 0) {
+                    double headroom = Math.min(integral, Math.max(-integralLimit, -1.0 - nonIntegral));
+                    integral = clamp(headroom, integralLimit);
+                } else {
                     integral = candidate;
                 }
             }

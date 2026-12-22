@@ -28,6 +28,11 @@ class PIDControllerTest {
         // Measurement moves +10 units in 0.01 s -> rate = +1000 -> D = -0.1 * 1000 = -100
         pid.calculate(100, 10);
         assertEquals(-100.0, pid.dResult(), 1e-6);
+
+        // Long pause (1.0 s) with 1 unit movement uses actual rawDt (1.0 s), not capped 0.1 s
+        nanos.addAndGet(1_000_000_000L);
+        pid.calculate(100, 11);
+        assertEquals(-0.1, pid.dResult(), 1e-6);
     }
 
     @Test
@@ -64,6 +69,20 @@ class PIDControllerTest {
         nanos.addAndGet(50_000_000L);
         pid.calculate(1.0, 0.0);
         assertEquals(0.0, pid.iResult(), 1e-9);
+
+        // Crossing limit from unsaturated state fills remaining headroom (1.0 - 0.2 = 0.8) instead of staying at 0
+        PID headroomPid = new PID(() -> 0.2, () -> 10.0, () -> 0.0, () -> 0.0,
+                Feedforward.NONE, 1.0, null, 0.0, 0.0, 0.0) {
+            @Override
+            protected long nanoTime() {
+                return nanos.get();
+            }
+        };
+        headroomPid.calculate(1.0, 0.0);
+        nanos.addAndGet(100_000_000L);
+        double output = headroomPid.calculate(1.0, 0.0);
+        assertEquals(0.8, headroomPid.iResult(), 1e-6);
+        assertEquals(1.0, output, 1e-6);
     }
 
     @Test
