@@ -35,6 +35,9 @@ public final class TrapezoidProfile {
                 || Double.isInfinite(maxVelocity) || Double.isInfinite(maxAcceleration)) {
             throw new IllegalArgumentException("maxVelocity and maxAcceleration must be positive and finite");
         }
+        if (!Double.isFinite(startPosition) || !Double.isFinite(startVelocity) || !Double.isFinite(goalPosition)) {
+            throw new IllegalArgumentException("startPosition, startVelocity, and goalPosition must be finite");
+        }
         this.goal = goalPosition;
         plan(maxVelocity, maxAcceleration, startPosition, startVelocity, goalPosition);
         double time = 0;
@@ -106,19 +109,22 @@ public final class TrapezoidProfile {
                 continue;
             }
 
-            speedToward = Math.max(0, speedToward);
+            if (speedToward < 0) {
+                speedToward = 0;
+                v = 0;
+            }
             double fullSpeedDistance = (2 * vMax * vMax - speedToward * speedToward) / (2 * aMax);
             if (fullSpeedDistance <= remaining) {
-                double speedUp = (vMax - speedToward) / aMax;
+                double speedUp = Math.max(0, (vMax - speedToward) / aMax);
                 double slowDown = vMax / aMax;
-                double cruise = (remaining - fullSpeedDistance) / vMax;
+                double cruise = Math.max(0, (remaining - fullSpeedDistance) / vMax);
                 x = add(x, v, direction * aMax, speedUp);
                 v = direction * vMax;
                 x = add(x, v, 0, cruise);
                 add(x, v, -direction * aMax, slowDown);
             } else {
-                double peak = Math.sqrt((2 * aMax * remaining + speedToward * speedToward) / 2);
-                double speedUp = (peak - speedToward) / aMax;
+                double peak = Math.max(speedToward, Math.sqrt((2 * aMax * remaining + speedToward * speedToward) / 2));
+                double speedUp = Math.max(0, (peak - speedToward) / aMax);
                 double slowDown = peak / aMax;
                 x = add(x, v, direction * aMax, speedUp);
                 v = direction * peak;

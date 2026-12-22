@@ -29,7 +29,7 @@ final class BatteryMonitor {
     }
 
     void setIntervalMs(long intervalMs) {
-        if (intervalMs <= 0) {
+        if (intervalMs <= 0 || intervalMs > Long.MAX_VALUE / 1_000_000L) {
             throw new IllegalArgumentException("interval must be positive");
         }
         intervalNanos = intervalMs * 1_000_000L;
@@ -71,7 +71,10 @@ final class BatteryMonitor {
      * valid reading is available. Always clamps the result to [-1, 1].
      */
     static double compensate(double power, double referenceVolts, double batteryVolts) {
-        if (referenceVolts > 0 && batteryVolts >= MIN_VALID_VOLTS) {
+        if (!Double.isFinite(power)) {
+            return 0;
+        }
+        if (referenceVolts > 0 && Double.isFinite(batteryVolts) && batteryVolts >= MIN_VALID_VOLTS) {
             power *= referenceVolts / batteryVolts;
         }
         return Math.max(-1, Math.min(1, power));

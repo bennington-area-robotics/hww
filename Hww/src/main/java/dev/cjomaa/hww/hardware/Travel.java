@@ -80,8 +80,8 @@ public final class Travel {
         if (kind != Kind.CONTINUOUS && kind != Kind.WRAPPED) {
             throw new IllegalStateException("hysteresis only applies to Travel.continuous() and Travel.wrapped(...)");
         }
-        if (!(margin >= 0)) {
-            throw new IllegalArgumentException("margin must be 0 or more");
+        if (!Double.isFinite(margin) || !(margin >= 0)) {
+            throw new IllegalArgumentException("margin must be finite and 0 or more, not " + margin);
         }
         return new Travel(kind, min, max, period, margin);
     }
@@ -97,8 +97,14 @@ public final class Travel {
      * and hysteresis
      */
     double chooseTarget(double requested, double current, double previous) {
+        if (!Double.isFinite(requested)) {
+            return Double.NaN;
+        }
         switch (kind) {
             case CONTINUOUS: {
+                if (!Double.isFinite(current)) {
+                    return Double.NaN;
+                }
                 double nearCurrent = current + wrap(requested - current);
                 if (Double.isNaN(previous)) {
                     return nearCurrent;
@@ -106,7 +112,7 @@ public final class Travel {
                 return sticky(previous + wrap(requested - previous), nearCurrent, current);
             }
             case WRAPPED:
-                return chooseWithinRange(requested, current, previous);
+                return Double.isFinite(current) ? chooseWithinRange(requested, current, previous) : Double.NaN;
             case CLAMPED:
                 return limitPosition(requested);
             default:
@@ -192,14 +198,15 @@ public final class Travel {
     }
 
     private static void requirePositive(double period) {
-        if (!(period > 0)) {
-            throw new IllegalArgumentException("period must be positive");
+        if (!Double.isFinite(period) || !(period > 0)) {
+            throw new IllegalArgumentException("period must be positive and finite, not " + period);
         }
     }
 
     private static void requireRange(double min, double max) {
-        if (!(max > min)) {
-            throw new IllegalArgumentException("max must be greater than min");
+        if (!Double.isFinite(min) || !Double.isFinite(max) || !(max > min)) {
+            throw new IllegalArgumentException(
+                    "max must be greater than min and both finite, got [" + min + ", " + max + "]");
         }
     }
 

@@ -51,6 +51,11 @@ public class PID extends BasePIDController implements PositionControlAlgorithm {
         hasPreviousError = false;
     }
 
+    /** @return whether this PID wraps errors around a continuous period. */
+    public boolean isContinuous() {
+        return period > 0;
+    }
+
     /**
      * Selects the shortest signed error for continuous positions, retaining the previous direction near half
      * a turn until the alternative is shorter by more than the hysteresis margin.
@@ -104,6 +109,9 @@ public class PID extends BasePIDController implements PositionControlAlgorithm {
          * than the position tolerance can stop correction before the control reports arrival.
          */
         public Builder deadband(double deadband) {
+            if (!Double.isFinite(deadband) || deadband < 0) {
+                throw new IllegalArgumentException("deadband must be finite and 0 or more, not " + deadband);
+            }
             this.deadband = deadband;
             return this;
         }
@@ -120,8 +128,8 @@ public class PID extends BasePIDController implements PositionControlAlgorithm {
 
         /** {@link #continuous()} for positions that repeat every {@code period}, e.g. {@code 2 * Math.PI}. */
         public Builder continuous(double period) {
-            if (!(period > 0)) {
-                throw new IllegalArgumentException("period must be positive");
+            if (!Double.isFinite(period) || !(period > 0)) {
+                throw new IllegalArgumentException("period must be positive and finite, not " + period);
             }
             this.period = period;
             return this;
@@ -132,8 +140,8 @@ public class PID extends BasePIDController implements PositionControlAlgorithm {
          * default is 1/36 of the period. A value of zero selects the shorter route whenever lengths differ.
          */
         public Builder hysteresis(double margin) {
-            if (!(margin >= 0)) {
-                throw new IllegalArgumentException("margin must be 0 or more");
+            if (!Double.isFinite(margin) || !(margin >= 0)) {
+                throw new IllegalArgumentException("margin must be finite and 0 or more, not " + margin);
             }
             this.wrapHysteresis = margin;
             return this;

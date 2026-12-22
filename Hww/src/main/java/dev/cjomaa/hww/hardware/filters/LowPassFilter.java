@@ -15,14 +15,18 @@ public class LowPassFilter implements DataFilter {
 
     /** @param timeConstantSeconds larger is smoother but slower to follow changes, e.g. 0.05. */
     public LowPassFilter(double timeConstantSeconds) {
-        if (!(timeConstantSeconds >= 0)) {
-            throw new IllegalArgumentException("timeConstantSeconds must be 0 or more");
+        if (!Double.isFinite(timeConstantSeconds) || !(timeConstantSeconds >= 0)) {
+            throw new IllegalArgumentException(
+                    "timeConstantSeconds must be finite and 0 or more, not " + timeConstantSeconds);
         }
         this.timeConstantSeconds = timeConstantSeconds;
     }
 
     @Override
     public double compute(double value) {
+        if (!Double.isFinite(value)) {
+            return hasSample ? output : Double.NaN;
+        }
         long now = nanoTime();
         if (!hasSample) {
             output = value;
