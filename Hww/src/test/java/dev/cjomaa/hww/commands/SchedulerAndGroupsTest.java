@@ -98,6 +98,22 @@ class SchedulerAndGroupsTest {
     }
 
     @Test
+    void deferredHonorsCancelAllDuringFactoryExecution() {
+        Scheduler scheduler = new Scheduler();
+        AtomicBoolean childStarted = new AtomicBoolean();
+        Command deferred = defer(() -> {
+            scheduler.cancelAll();
+            return run(() -> childStarted.set(true));
+        });
+
+        scheduler.schedule(deferred);
+        scheduler.update();
+
+        assertFalse(childStarted.get());
+        assertFalse(scheduler.isRunning(deferred));
+    }
+
+    @Test
     void parallelStartExceptionEndsOnlyStartedChildrenAndPreservesOriginalException() {
         Scheduler scheduler = new Scheduler();
         List<String> events = new ArrayList<>();

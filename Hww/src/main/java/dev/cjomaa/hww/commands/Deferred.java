@@ -9,6 +9,7 @@ final class Deferred implements Command {
     private final Supplier<Command> choose;
     private final Set<Object> requirements;
     private Command chosen;
+    private boolean canceled;
 
     Deferred(Supplier<Command> choose, Set<Object> requirements) {
         this.choose = choose;
@@ -17,8 +18,12 @@ final class Deferred implements Command {
 
     @Override
     public void start() {
+        canceled = false;
         chosen = null;
         Command picked = choose.get();
+        if (canceled) {
+            return;
+        }
         Command selected = picked != null ? picked : Command.NONE;
         chosen = selected;
         try {
@@ -32,7 +37,7 @@ final class Deferred implements Command {
     @Override
     public void update() {
         Command active = chosen;
-        if (active != null) {
+        if (!canceled && active != null) {
             active.update();
         }
     }
@@ -40,11 +45,12 @@ final class Deferred implements Command {
     @Override
     public boolean isDone() {
         Command active = chosen;
-        return active == null || active.isDone();
+        return canceled || active == null || active.isDone();
     }
 
     @Override
     public void end(boolean interrupted) {
+        canceled = true;
         Command active = chosen;
         chosen = null;
         if (active != null) {
