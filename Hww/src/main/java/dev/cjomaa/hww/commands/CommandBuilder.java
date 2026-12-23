@@ -1,8 +1,8 @@
 package dev.cjomaa.hww.commands;
 
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashSet;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -32,32 +32,35 @@ public final class CommandBuilder implements Command {
 
     /** Sets the callback invoked once at the start of each run. */
     public CommandBuilder onStart(Runnable start) {
-        this.start = start;
+        this.start = Objects.requireNonNull(start, "start");
         return this;
     }
 
     /** Sets the callback invoked each loop before the completion test. */
     public CommandBuilder onUpdate(Runnable update) {
-        this.update = update;
+        this.update = Objects.requireNonNull(update, "update");
         return this;
     }
 
     /** Sets the completion test evaluated after each update. Returning true ends the command normally. */
     public CommandBuilder doneWhen(BooleanSupplier done) {
-        this.done = done;
+        this.done = Objects.requireNonNull(done, "done");
         return this;
     }
 
     /** Sets the callback invoked at the end of each run. Its argument is true on interruption. */
     public CommandBuilder onEnd(Consumer<Boolean> end) {
-        this.end = end;
+        this.end = Objects.requireNonNull(end, "end");
         return this;
     }
 
     /** Adds resources to the set reserved by this command and returns the same builder. */
     @Override
     public CommandBuilder requires(Object... more) {
-        requirements.addAll(Arrays.asList(more));
+        Objects.requireNonNull(more, "more");
+        for (Object requirement : more) {
+            requirements.add(Objects.requireNonNull(requirement, "requirement"));
+        }
         return this;
     }
 

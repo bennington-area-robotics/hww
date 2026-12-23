@@ -21,7 +21,7 @@ abstract class Group implements Command {
         if (partsRunTogether) {
             Map<Command, Boolean> seen = new IdentityHashMap<>();
             for (Command part : parts) {
-                if (seen.put(part, true) != null) {
+                if (part != Command.NONE && seen.put(part, true) != null) {
                     throw new IllegalArgumentException(
                             kind + " contains the same command twice; they would run at once, so make two");
                 }
@@ -31,6 +31,7 @@ abstract class Group implements Command {
         Set<Object> all = new LinkedHashSet<>();
         for (Command part : parts) {
             for (Object requirement : part.requirements()) {
+                Objects.requireNonNull(requirement, kind + " requirement is null");
                 if (!all.add(requirement) && partsRunTogether) {
                     throw new IllegalArgumentException(kind + " has two commands requiring " + requirement
                             + ". Use a sequence to run them one after the other.");
@@ -43,5 +44,15 @@ abstract class Group implements Command {
     @Override
     public Set<Object> requirements() {
         return requirements;
+    }
+
+    static void rethrow(Throwable failure) {
+        if (failure instanceof RuntimeException) {
+            throw (RuntimeException) failure;
+        }
+        if (failure instanceof Error) {
+            throw (Error) failure;
+        }
+        throw new RuntimeException(failure);
     }
 }

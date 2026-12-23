@@ -1,18 +1,29 @@
 package dev.cjomaa.hww.commands;
 
+import java.util.Arrays;
+
 /** Runs all children concurrently and interrupts unfinished children when any child completes. */
 final class Race extends Group {
-    private boolean finished;
+    private final boolean[] active;
+    private boolean finished = true;
 
     Race(Command... parts) {
         super("race", parts, true);
+        this.active = new boolean[this.parts.size()];
     }
 
     @Override
     public void start() {
+        Arrays.fill(active, false);
         finished = parts.isEmpty();
-        for (Command part : parts) {
-            part.start();
+        for (int i = 0; i < parts.size() && !finished; i++) {
+            active[i] = true;
+            try {
+                parts.get(i).start();
+            } catch (Throwable t) {
+                endStartedQuietly(t);
+                throw t;
+            }
         }
     }
 
@@ -21,16 +32,37 @@ final class Race extends Group {
         if (finished) {
             return;
         }
+        boolean[] done = new boolean[parts.size()];
         boolean anyDone = false;
-        for (Command part : parts) {
+        for (int i = 0; i < parts.size() && !finished; i++) {
+            Command part = parts.get(i);
             part.update();
-            anyDone |= part.isDone();
-        }
-        if (anyDone) {
-            for (Command part : parts) {
-                part.end(!part.isDone());
+            if (finished) {
+                return;
             }
+            done[i] = part.isDone();
+            anyDone |= done[i];
+        }
+        if (!finished && anyDone) {
             finished = true;
+            Throwable failure = null;
+            for (int i = 0; i < parts.size(); i++) {
+                if (active[i]) {
+                    active[i] = false;
+                    try {
+                        parts.get(i).end(!done[i]);
+                    } catch (Throwable t) {
+                        if (failure == null) {
+                            failure = t;
+                        } else {
+                            failure.addSuppressed(t);
+                        }
+                    }
+                }
+            }
+            if (failure != null) {
+                rethrow(failure);
+            }
         }
     }
 
@@ -41,9 +73,44 @@ final class Race extends Group {
 
     @Override
     public void end(boolean interrupted) {
-        if (interrupted && !finished) {
-            for (Command part : parts) {
-                part.end(true);
+        if (finished) {
+            return;
+        }
+        finished = true;
+        if (!interrupted) {
+            Arrays.fill(active, false);
+            return;
+        }
+        Throwable failure = null;
+        for (int i = 0; i < parts.size(); i++) {
+            if (active[i]) {
+                active[i] = false;
+                try {
+                    parts.get(i).end(true);
+                } catch (Throwable t) {
+                    if (failure == null) {
+                        failure = t;
+                    } else {
+                        failure.addSuppressed(t);
+                    }
+                }
+            }
+        }
+        if (failure != null) {
+            rethrow(failure);
+        }
+    }
+
+    private void endStartedQuietly(Throwable primary) {
+        finished = true;
+        for (int i = 0; i < parts.size(); i++) {
+            if (active[i]) {
+                active[i] = false;
+                try {
+                    parts.get(i).end(true);
+                } catch (Throwable t) {
+                    primary.addSuppressed(t);
+                }
             }
         }
     }

@@ -24,11 +24,13 @@ import java.util.function.Consumer;
  */
 public final class Scheduler {
     private final List<Command> pending = new ArrayList<>();
+    private final List<Command> processing = new ArrayList<>();
     private final List<Command> running = new ArrayList<>();
     private final Map<Object, Command> holders = new HashMap<>();
     private final List<Command> waiting = new ArrayList<>();
     private final List<Command> defaults = new ArrayList<>();
     private final Consumer<Command> onFinished;
+    private long cancelAllEpoch;
 
     public Scheduler() {
         this(command -> {});
@@ -84,7 +86,9 @@ public final class Scheduler {
                 case SKIP:
                     return;
                 case WAIT:
-                    waiting.add(command);
+                    if (!waiting.contains(command)) {
+                        waiting.add(command);
+                    }
                     return;
                 case INTERRUPT:
                 default:
@@ -96,6 +100,9 @@ public final class Scheduler {
         for (Command conflict : conflicts) {
             stop(conflict, true);
         }
+        if (!processing.remove(command)) {
+            return;   // canceled while stopping conflicts
+        }
         begin(command);
     }
 
@@ -105,6 +112,7 @@ public final class Scheduler {
      */
     public void cancel(Command command) {
         pending.remove(command);
+        processing.remove(command);
         waiting.remove(command);
         stop(command, true);
     }
@@ -114,16 +122,31 @@ public final class Scheduler {
      * active loop.
      */
     public void cancelAll() {
+        cancelAllEpoch++;
         pending.clear();
+        processing.clear();
         waiting.clear();
+        Throwable failure = null;
         for (Command command : new ArrayList<>(running)) {
-            stop(command, true);
+            try {
+                stop(command, true);
+            } catch (Throwable t) {
+                if (failure == null) {
+                    failure = t;
+                } else {
+                    failure.addSuppressed(t);
+                }
+            }
+        }
+        if (failure != null) {
+            Group.rethrow(failure);
         }
     }
 
     /** @return whether {@code command} is running, queued, or waiting to run. */
     public boolean isScheduled(Command command) {
-        return running.contains(command) || pending.contains(command) || waiting.contains(command);
+        return running.contains(command) || pending.contains(command) || processing.contains(command)
+                || waiting.contains(command);
     }
 
     /** @return whether {@code command} is running. */
@@ -140,6 +163,9 @@ public final class Scheduler {
         Objects.requireNonNull(command, "command");
         if (command.requirements().isEmpty()) {
             throw new IllegalArgumentException("A default command needs requirements, so it knows when to run");
+        }
+        if (defaults.contains(command)) {
+            return;
         }
         for (Command existing : new ArrayList<>(defaults)) {
             for (Object requirement : command.requirements()) {
@@ -173,26 +199,38 @@ public final class Scheduler {
     }
 
     private void update(boolean startDefaults) {
-        List<Command> scheduled = new ArrayList<>(pending);
+        long epoch = cancelAllEpoch;
+        processing.clear();
+        processing.addAll(pending);
         pending.clear();
-        for (Command command : scheduled) {
-            resolve(command);
+        try {
+            while (!processing.isEmpty()) {
+                Command command = processing.get(0);
+                resolve(command);
+                processing.remove(command);
+            }
+        } finally {
+            processing.clear();
         }
         for (Command command : new ArrayList<>(waiting)) {
-            if (waiting.contains(command) && heldOnlyByDefaults(command)) {
-                waiting.remove(command);
+            if (waiting.contains(command) && !running.contains(command) && heldOnlyByDefaults(command)) {
                 for (Object requirement : command.requirements()) {
                     Command holder = holders.get(requirement);
                     if (holder != null) {
                         stop(holder, true);
                     }
                 }
-                begin(command);
+                if (waiting.remove(command) && !running.contains(command) && allFree(command)) {
+                    begin(command);
+                }
             }
         }
-        if (startDefaults) {
-            for (Command command : defaults) {
-                if (!running.contains(command) && allFree(command)) {
+        if (startDefaults && cancelAllEpoch == epoch) {
+            for (Command command : new ArrayList<>(defaults)) {
+                if (cancelAllEpoch != epoch) {
+                    break;
+                }
+                if (defaults.contains(command) && !running.contains(command) && allFree(command)) {
                     begin(command);
                 }
             }
@@ -213,7 +251,16 @@ public final class Scheduler {
         for (Object requirement : command.requirements()) {
             holders.put(requirement, command);
         }
-        command.start();
+        try {
+            command.start();
+        } catch (Throwable t) {
+            try {
+                stop(command, true);
+            } catch (Throwable cleanup) {
+                t.addSuppressed(cleanup);
+            }
+            throw t;
+        }
     }
 
     private void stop(Command command, boolean interrupted) {

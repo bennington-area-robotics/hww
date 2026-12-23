@@ -10,6 +10,7 @@ final class Repeat implements Command {
     private final int times;
     private int count;
     private boolean running;
+    private boolean partActive;
     private boolean restartNext;
 
     Repeat(Command part, int times) {
@@ -21,9 +22,10 @@ final class Repeat implements Command {
     public void start() {
         count = 0;
         restartNext = false;
+        partActive = false;
         running = times != 0;
         if (running) {
-            part.start();
+            startPart();
         }
     }
 
@@ -34,17 +36,24 @@ final class Repeat implements Command {
         }
         if (restartNext) {
             restartNext = false;
-            part.start();
+            startPart();
+        }
+        if (!running || !partActive) {
+            return;
         }
         part.update();
+        if (!running || !partActive) {
+            return;
+        }
         if (part.isDone()) {
-            part.end(false);
+            partActive = false;
             count++;
             if (times == FOREVER || count < times) {
                 restartNext = true;   // so something done at once still runs only once per loop
             } else {
                 running = false;
             }
+            part.end(false);
         }
     }
 
@@ -55,11 +64,32 @@ final class Repeat implements Command {
 
     @Override
     public void end(boolean interrupted) {
-        if (interrupted && running) {
-            if (!restartNext) {
-                part.end(true);   // only if a run is in progress
-            }
+        boolean shouldEndPart = interrupted && partActive;
+        running = false;
+        partActive = false;
+        restartNext = false;
+        if (shouldEndPart) {
+            part.end(true);   // only if a run is in progress
+        }
+    }
+
+    private void startPart() {
+        partActive = true;
+        try {
+            part.start();
+        } catch (Throwable t) {
+            boolean shouldEndPart = partActive;
+            partActive = false;
             running = false;
+            restartNext = false;
+            if (shouldEndPart) {
+                try {
+                    part.end(true);
+                } catch (Throwable cleanup) {
+                    t.addSuppressed(cleanup);
+                }
+            }
+            throw t;
         }
     }
 

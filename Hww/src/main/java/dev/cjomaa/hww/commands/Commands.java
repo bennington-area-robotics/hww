@@ -1,10 +1,13 @@
 package dev.cjomaa.hww.commands;
 
-import java.util.Arrays;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
@@ -44,7 +47,7 @@ public final class Commands {
      * this method was named {@code instant}, and {@code run} was the every-loop one.
      */
     public static Command run(Runnable action) {
-        return Command.build().onStart(action).doneWhen(() -> true);
+        return Command.build().onStart(Objects.requireNonNull(action, "action")).doneWhen(() -> true);
     }
 
     /**
@@ -63,7 +66,7 @@ public final class Commands {
 
     /** Checks {@code condition} on every update and finishes on the first true result. */
     public static Command waitUntil(BooleanSupplier condition) {
-        return Command.build().doneWhen(condition);
+        return Command.build().doneWhen(Objects.requireNonNull(condition, "condition"));
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -119,6 +122,7 @@ public final class Commands {
 
     /** Evaluates {@code condition} at start and runs the selected branch. Reserves both branches' requirements. */
     public static Command either(BooleanSupplier condition, Action ifTrue, Action ifFalse) {
+        Objects.requireNonNull(condition, "condition");
         Command yes = command(Objects.requireNonNull(ifTrue, "ifTrue"));
         Command no = command(Objects.requireNonNull(ifFalse, "ifFalse"));
         Set<Object> requirements = new LinkedHashSet<>(yes.requirements());
@@ -130,12 +134,27 @@ public final class Commands {
      * Reads {@code key} at start and runs the matching action. An unmapped key completes immediately. The
      * scheduler reserves the requirements of all choices.
      */
+    @SuppressWarnings("unchecked")
     public static <K> Command select(Supplier<K> key, Map<K, ? extends Action> choices) {
-        Set<Object> requirements = new LinkedHashSet<>();
-        for (Action choice : choices.values()) {
-            requirements.addAll(command(choice).requirements());
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(choices, "choices");
+        Map<K, Command> copy;
+        if (choices instanceof SortedMap) {
+            copy = new TreeMap<>(((SortedMap<K, ? extends Action>) choices).comparator());
+        } else if (choices instanceof IdentityHashMap) {
+            copy = new IdentityHashMap<>(choices.size());
+        } else {
+            copy = new HashMap<>(choices.size());
         }
-        return new Deferred(() -> command(choices.get(key.get())), requirements);
+        Set<Object> requirements = new LinkedHashSet<>();
+        for (Map.Entry<K, ? extends Action> entry : choices.entrySet()) {
+            Action choice = Objects.requireNonNull(entry.getValue(),
+                    "select choice for key " + entry.getKey() + " is null");
+            Command cmd = command(choice);
+            copy.put(entry.getKey(), cmd);
+            requirements.addAll(cmd.requirements());
+        }
+        return new Deferred(() -> copy.get(key.get()), requirements);
     }
 
     /**
@@ -143,7 +162,13 @@ public final class Commands {
      * all possible requirements here. The scheduler reserves them before calling the factory.
      */
     public static Command defer(Supplier<? extends Action> factory, Object... requirements) {
-        return new Deferred(() -> command(factory.get()), new LinkedHashSet<>(Arrays.asList(requirements)));
+        Objects.requireNonNull(factory, "factory");
+        Objects.requireNonNull(requirements, "requirements");
+        Set<Object> reqs = new LinkedHashSet<>();
+        for (Object requirement : requirements) {
+            reqs.add(Objects.requireNonNull(requirement, "requirement"));
+        }
+        return new Deferred(() -> command(factory.get()), reqs);
     }
 
     // ---------------------------------------------------------------------------------------------

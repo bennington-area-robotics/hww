@@ -2,6 +2,7 @@ package dev.cjomaa.hww.commands;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 
@@ -123,6 +124,7 @@ public interface Command extends Action {
 
     /** Returns a wrapper that reserves the additional resources in {@code more} for the entire run. */
     default Command requires(Object... more) {
+        Objects.requireNonNull(more, "more");
         return new Decorated(this, Arrays.asList(more), isInterruptible(), busyBehavior());
     }
 
@@ -136,6 +138,7 @@ public interface Command extends Action {
 
     /** Returns a wrapper that applies {@code behavior} when a required resource is already reserved. */
     default Command ifBusy(IfBusy behavior) {
-        return new Decorated(this, Collections.emptyList(), isInterruptible(), behavior);
+        return new Decorated(this, Collections.emptyList(), isInterruptible(),
+                Objects.requireNonNull(behavior, "behavior"));
     }
 }
