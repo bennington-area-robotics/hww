@@ -254,11 +254,10 @@ public final class Scheduler {
         try {
             command.start();
         } catch (Throwable t) {
-            running.remove(command);
-            for (Object requirement : command.requirements()) {
-                if (holders.get(requirement) == command) {
-                    holders.remove(requirement);
-                }
+            try {
+                stop(command, true);
+            } catch (Throwable cleanup) {
+                t.addSuppressed(cleanup);
             }
             throw t;
         }

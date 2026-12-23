@@ -134,8 +134,33 @@ class SchedulerAndGroupsTest {
         scheduler.schedule(p);
         IllegalStateException thrown = assertThrows(IllegalStateException.class, scheduler::update);
         assertEquals("c1 boom", thrown.getMessage());
-        assertEquals(Arrays.asList("c0:start", "c1:start", "c0:end:true"), events);
+        assertEquals(Arrays.asList("c0:start", "c1:start", "c0:end:true", "c1:end:true"), events);
         assertDoesNotThrow(scheduler::cancelAll);
+    }
+
+    @Test
+    void leafCommandStartExceptionRunsEndTrueOnceAndPreservesOriginalException() {
+        Scheduler scheduler = new Scheduler();
+        AtomicInteger ends = new AtomicInteger();
+        Command bad = Command.build()
+                .onStart(() -> {
+                    throw new IllegalStateException("start failed");
+                })
+                .onEnd(interrupted -> {
+                    assertTrue(interrupted);
+                    ends.incrementAndGet();
+                    throw new RuntimeException("cleanup failed");
+                });
+
+        scheduler.schedule(bad);
+        IllegalStateException thrown = assertThrows(IllegalStateException.class, scheduler::update);
+        assertEquals("start failed", thrown.getMessage());
+        assertEquals(1, thrown.getSuppressed().length);
+        assertEquals("cleanup failed", thrown.getSuppressed()[0].getMessage());
+        assertEquals(1, ends.get());
+        assertFalse(scheduler.isRunning(bad));
+        assertDoesNotThrow(scheduler::cancelAll);
+        assertEquals(1, ends.get());
     }
 
     @Test

@@ -78,8 +78,17 @@ final class Repeat implements Command {
         try {
             part.start();
         } catch (Throwable t) {
+            boolean shouldEndPart = partActive;
             partActive = false;
             running = false;
+            restartNext = false;
+            if (shouldEndPart) {
+                try {
+                    part.end(true);
+                } catch (Throwable cleanup) {
+                    t.addSuppressed(cleanup);
+                }
+            }
             throw t;
         }
     }

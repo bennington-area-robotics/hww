@@ -21,7 +21,7 @@ final class Sequence extends Group {
             try {
                 first.start();
             } catch (Throwable t) {
-                current = null;
+                endCurrentQuietly(t);
                 throw t;
             }
         }
@@ -47,7 +47,7 @@ final class Sequence extends Group {
                 try {
                     next.start();
                 } catch (Throwable t) {
-                    current = null;
+                    endCurrentQuietly(t);
                     throw t;
                 }
             }
@@ -66,6 +66,19 @@ final class Sequence extends Group {
         current = null;
         if (interrupted && running != null) {
             running.end(true);   // only the running part; later ones never started
+        }
+    }
+
+    private void endCurrentQuietly(Throwable primary) {
+        canceled = true;
+        Command running = current;
+        current = null;
+        if (running != null) {
+            try {
+                running.end(true);
+            } catch (Throwable cleanup) {
+                primary.addSuppressed(cleanup);
+            }
         }
     }
 }

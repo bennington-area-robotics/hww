@@ -22,7 +22,6 @@ final class Parallel extends Group {
             try {
                 parts.get(i).start();
             } catch (Throwable t) {
-                finished[i] = true;
                 endStartedQuietly(t);
                 throw t;
             }

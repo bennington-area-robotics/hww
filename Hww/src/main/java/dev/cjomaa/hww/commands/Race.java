@@ -21,7 +21,6 @@ final class Race extends Group {
             try {
                 parts.get(i).start();
             } catch (Throwable t) {
-                active[i] = false;
                 endStartedQuietly(t);
                 throw t;
             }

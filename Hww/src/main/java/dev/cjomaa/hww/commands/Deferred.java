@@ -29,7 +29,16 @@ final class Deferred implements Command {
         try {
             selected.start();
         } catch (Throwable t) {
+            canceled = true;
+            Command active = chosen;
             chosen = null;
+            if (active != null) {
+                try {
+                    active.end(true);
+                } catch (Throwable cleanup) {
+                    t.addSuppressed(cleanup);
+                }
+            }
             throw t;
         }
     }
