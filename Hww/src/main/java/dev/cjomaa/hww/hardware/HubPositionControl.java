@@ -2,7 +2,6 @@ package dev.cjomaa.hww.hardware;
 
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
-import dev.cjomaa.hww.commands.Command;
 
 import java.util.Collections;
 import java.util.function.DoubleSupplier;
@@ -70,21 +69,8 @@ public final class HubPositionControl implements Updatable {
     }
 
     /**
-     * @return a command that requires this control, sets the target at start, and finishes when manual mode
-     * is off and {@link #isBusy()} is false. Canceling the command leaves the target in effect. Direct
-     * manual power suspends the wait. Scheduling {@link #manualPower} interrupts the move by default.
-     */
-    public Command moveTo(double target) {
-        return Command.build()
-                .onStart(() -> setTarget(target))
-                .doneWhen(() -> !isManual() && !isBusy())
-                .requires(this);
-    }
-
-    /**
      * Replaces the target with direct power in RUN_WITHOUT_ENCODER, limited by {@link #getMaxPower}.
      * Applied at the end of the loop until the next target, hold or disable. Ignored while disabled.
-     * To interrupt a scheduled move, schedule {@link #manualPower} instead.
      *
      * @throws IllegalArgumentException if the power is NaN or infinite
      */
@@ -103,16 +89,6 @@ public final class HubPositionControl implements Updatable {
     /** Holds this loop's measured position without changing zero. Call once when the driver lets go. */
     public void holdCurrentPosition() {
         setTarget(getPosition());
-    }
-
-    /** Requires this control, reads power every loop and holds the position when the command ends. */
-    public Command manualPower(DoubleSupplier power) {
-        return Command.build()
-                .onUpdate(() -> setManualPower(power.getAsDouble()))
-                .onEnd(interrupted -> {
-                    if (isManual()) holdCurrentPosition();
-                })
-                .requires(this);
     }
 
     /** @return this loop's position, in mechanism units. */

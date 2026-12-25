@@ -1,6 +1,5 @@
 package dev.cjomaa.hww.hardware;
 
-import dev.cjomaa.hww.commands.Command;
 import dev.cjomaa.hww.hardware.controllers.VelocityControlAlgorithm;
 import dev.cjomaa.hww.hardware.filters.SlewRateLimiter;
 
@@ -13,20 +12,6 @@ import java.util.function.LongSupplier;
  * Regulates speed in mechanism units such as RPM or inches per second. {@code motor.velocityControl()}
  * creates the builder. Building the control reserves the motor and selects {@code RUN_WITHOUT_ENCODER}. The
  * motor's direction setting applies to both power and encoder readings.
- * <pre>{@code
- * VelocityControl flywheel = hardware.motor("shooter").velocityControl()
- *         .unitsPerTick(Gearing.encoder(28).rpmPerTick())   // RPM
- *         .controller(VelocityPID.builder().kP(0.0005).kV(0.00042).kS(0.03).build())
- *         .maxAcceleration(3000)                          // RPM per second
- *         .referenceVoltage(12.5)                         // output scaled against the battery
- *         .tolerance(100)
- *         .build();
- *
- * flywheel.setTarget(3000);
- * if (!flywheel.isBusy()) { ... }   // up to speed
- * }</pre>
- * After the first {@link #setTarget}, {@link Hardware} calculates and applies power at the end of each init
- * and active loop. {@link #stop()} sets a zero-speed target. {@link #disable()} immediately cuts power.
  */
 public final class VelocityControl implements Updatable {
     private final DoubleConsumer output;
@@ -71,26 +56,6 @@ public final class VelocityControl implements Updatable {
     /** Sets the target speed to zero. The controller remains active and applies any configured ramp. */
     public void stop() {
         setTarget(0);
-    }
-
-    /**
-     * @return a command that requires this control and sets the target to {@code speed} at start. It
-     * finishes when {@link #isBusy()} becomes false. Ending or canceling the command leaves the target in
-     * effect.
-     */
-    public Command spinUpTo(double speed) {
-        return Command.build()
-                .onStart(() -> setTarget(speed))
-                .doneWhen(() -> !isBusy())
-                .requires(this);
-    }
-
-    /**
-     * @return a command equivalent to {@code spinUpTo(0)}. It requires this control and uses the same speed
-     * tolerance for completion.
-     */
-    public Command spinDown() {
-        return spinUpTo(0);
     }
 
     /** @return the speed being held; NaN before the first target. */

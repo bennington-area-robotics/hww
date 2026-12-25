@@ -1,6 +1,5 @@
 package dev.cjomaa.hww.hardware;
 
-import dev.cjomaa.hww.commands.Command;
 import dev.cjomaa.hww.hardware.controllers.PositionControlAlgorithm;
 import dev.cjomaa.hww.hardware.controllers.TrapezoidProfile;
 
@@ -125,22 +124,9 @@ public final class PositionControl implements Updatable {
     }
 
     /**
-     * @return a command that requires this control, sets the target at start, and finishes when manual mode
-     * is off and {@link #isBusy()} is false. Canceling the command leaves the target in effect. Direct
-     * manual power suspends the wait. Scheduling {@link #manualPower} interrupts the move by default.
-     */
-    public Command moveTo(double target) {
-        return Command.build()
-                .onStart(() -> setTarget(target))
-                .doneWhen(() -> !isManual() && !isBusy())
-                .requires(this);
-    }
-
-    /**
      * Replaces the target with direct power until the next target, hold or disable. Applied at
      * the end of each loop, limited to ±1, without PID, feedforward, profiling or voltage scaling.
      * At a clamped or wrapped limit, power can only move back in. Ignored while disabled.
-     * To interrupt a scheduled move, schedule {@link #manualPower} instead.
      *
      * @throws IllegalArgumentException if the power is NaN or infinite
      */
@@ -186,19 +172,6 @@ public final class PositionControl implements Updatable {
         requested = Double.NaN;
         target = position;
         hasTarget = true;
-    }
-
-    /**
-     * Requires this control, reads power every loop and holds the position when the command ends.
-     * Runs until interrupted, e.g. {@code arm.manualPower(() -> -gamepad2.leftStickY).until(...)}.
-     */
-    public Command manualPower(DoubleSupplier power) {
-        return Command.build()
-                .onUpdate(() -> setManualPower(power.getAsDouble()))
-                .onEnd(interrupted -> {
-                    if (isManual()) holdCurrentPosition();
-                })
-                .requires(this);
     }
 
     /** @return the current position, in mechanism units. */

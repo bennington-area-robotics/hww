@@ -2,7 +2,6 @@ package dev.cjomaa.hww.hardware;
 
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
-import dev.cjomaa.hww.commands.Command;
 
 import java.util.Collections;
 import java.util.Locale;
@@ -10,26 +9,7 @@ import java.util.function.DoubleSupplier;
 
 /**
  * Regulates one motor's speed with the hub's {@code RUN_USING_ENCODER} loop. Building the control reserves
- * the motor. After the first {@link #setTarget}, HWW sends changes to the hub at the end of the loop. The
- * hub continues regulating speed between opmode updates.
- * <pre>{@code
- * HubVelocityControl intake = hardware.motor("intake").hubVelocityControl()
- *         .unitsPerTick(Rev.coreHex().rpmPerTick())   // RPM
- *         .tolerance(10)
- *         .kP(10).kI(3)                               // optional: the hub's own gains, see below
- *         .build();
- *
- * schedule(intake.spinUpTo(100));
- * }</pre>
- * The maximum target magnitude is {@value #MAX_TICKS_PER_SECOND} encoder ticks per second, about 240 RPM for
- * an 8192-count encoder. {@link #setTarget} rejects higher speeds. {@link VelocityControl} supports higher
- * encoder rates, acceleration limits, voltage compensation, and motor groups.
- * <p>
- * The hub uses raw encoder ticks for {@code kP}, {@code kI}, {@code kD}, and {@code kF}, regardless of
- * {@code unitsPerTick}. A starting estimate for {@code kF} is 32,767 divided by maximum speed in ticks per
- * second. The SDK restores the configured motor type's defaults each opmode. Unspecified gains retain those
- * defaults. Each gain accepts a {@code DoubleSupplier} for live tuning. HWW sends gains only when they
- * change.
+ * the motor. After the first {@link #setTarget}, HWW sends changes to the hub at the end of the loop.
  */
 public final class HubVelocityControl implements Updatable {
     /** The fastest target the hub's velocity loop accepts, in encoder ticks per second. */
@@ -75,26 +55,6 @@ public final class HubVelocityControl implements Updatable {
     /** Slows to a stop under the hub's control; the mechanism is driven toward 0. */
     public void stop() {
         setTarget(0);
-    }
-
-    /**
-     * @return a command that requires this control and sets the target to {@code speed} at start. It
-     * finishes when {@link #isBusy()} becomes false. Ending or canceling the command leaves the target in
-     * effect.
-     */
-    public Command spinUpTo(double speed) {
-        return Command.build()
-                .onStart(() -> setTarget(speed))
-                .doneWhen(() -> !isBusy())
-                .requires(this);
-    }
-
-    /**
-     * @return a command equivalent to {@code spinUpTo(0)}. It requires this control and uses the same speed
-     * tolerance for completion.
-     */
-    public Command spinDown() {
-        return spinUpTo(0);
     }
 
     /** @return the speed being held; NaN before the first target. */

@@ -36,13 +36,39 @@ import java.util.function.Supplier;
  * place. If a supplier throws, the display substitutes a warning and logs the failure once. The opmode
  * continues running.
  */
-public final class Display {
+public final class Display implements AutoCloseable {
     static final int LOG_LINES_SHOWN = 5;
     static final int DEFAULT_DECIMALS = 1;
     private static final String LOG_TAG = "HWW";
     private static final BooleanSupplier ALWAYS = () -> true;
     private static final Display DETACHED = new Display(null, null, (level, message) -> {});
     private static volatile Display current;
+
+    /**
+     * Creates a standalone {@code Display} wired to the SDK {@code telemetry}, Panels, and the
+     * Control Hub log. Works in any vanilla {@code LinearOpMode} without an HWW base class.
+     */
+    public static Display create(Telemetry driverStation) {
+        com.bylazar.telemetry.TelemetryManager panels = com.bylazar.telemetry.PanelsTelemetry.INSTANCE.getTelemetry();
+        Display display = new Display(driverStation, new Panels() {
+            @Override
+            public void addData(String key, Object value) {
+                panels.addData(key, value);
+            }
+
+            @Override
+            public void addLine(String line) {
+                panels.addLine(line);
+            }
+
+            @Override
+            public void update() {
+                panels.update();
+            }
+        }, Display::writeToRobotLog);
+        setCurrent(display);
+        return display;
+    }
 
     /** Where entries are mirrored for debugging: Panels, in an opmode. */
     interface Panels {
@@ -101,6 +127,12 @@ public final class Display {
         if (current == display) {
             current = null;
         }
+    }
+
+    /** Detaches this display as {@link #current()}. */
+    @Override
+    public void close() {
+        clearCurrent(this);
     }
 
     static void writeToRobotLog(Level level, String message) {
@@ -393,7 +425,7 @@ public final class Display {
     // ---------------------------------------------------------------------------------------------
 
     /** Updates Panels each loop and submits telemetry to the Driver Station at the SDK's transmission rate. */
-    void update() {
+    public void update() {
         if (driverStation != null) {
             driverStation.update();
         }
