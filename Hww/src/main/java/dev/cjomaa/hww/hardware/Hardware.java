@@ -46,7 +46,7 @@ import java.util.function.Supplier;
  * {@code Rev.potentiometer(hub.analog(1))} reuse the underlying device's cache without separate
  * registration.
  */
-public class Hardware {
+public class Hardware implements AutoCloseable {
     private static final String TAG = "Hardware";
 
     private final HardwareMap hardwareMap;

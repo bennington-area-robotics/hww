@@ -7,7 +7,7 @@ import com.pedropathing.math.Vector2D;
 import com.pedropathing.paths.Path;
 import com.pedropathing.utils.Angle;
 import dev.cjomaa.hww.commands.Command;
-import dev.cjomaa.hww.core.Robot;
+import dev.cjomaa.hww.core.Field;
 import dev.cjomaa.hww.utilities.Pose;
 
 import java.util.Collections;
@@ -17,45 +17,34 @@ import java.util.function.DoubleSupplier;
 import java.util.function.UnaryOperator;
 
 /**
- * Creates Pedro Pathing 3 drive commands using HWW poses. A {@link dev.cjomaa.hww.core.PedroRobot} exposes
- * this object as {@code robot.drive}. Each {@link DrivePath} starts at the follower's estimated pose when
- * the command starts.
- * <pre>{@code
- * robot.drive.lineTo(SCORE)                       // straight there, turning to SCORE's heading
- *
- * robot.drive.fromRed()                           // these poses are red's, mapped on blue
- *         .lineTo(PICKUP).backwards()
- *         .curveTo(SCORE, CONTROL).tangent()
- *         .lineTo(PARK).facing(GOAL).maxSpeed(30) // one smooth path, stopping only at PARK
- * }</pre>
- * In teleop, register driver control as the default command. Scheduling a path or {@link #turnTo(double)}
- * interrupts manual driving. The scheduler restarts the default when the drive is free.
- * <pre>{@code
- * setDefault(robot.drive.fieldCentric(() -> -gamepad1.leftStickY, () -> -gamepad1.leftStickX, () -> -gamepad1.rightStickX));
- * if (gamepad1.optionPressed()) robot.drive.resetHeading();    // in onTick: robot faces away from the driver
- * }</pre>
- * {@link #turnPowerTo} and {@link #turnPowerToward} compute turn power while the driver controls
- * translation. For example,
- * {@code () -> gamepad1.rightBumper ? robot.drive.turnPowerToward(robot.nearestGoal()) : -gamepad1.rightStickX}
- * switches between automatic aiming and manual turning.
- * <p>
- * All drive commands require this instance. Custom commands that control the follower should declare
- * {@code .requires(robot.drive)} to participate in the same conflict checks. {@link #follow(Path)} accepts
- * paths built directly with Pedro's API.
+ * Tier 3 opt-in Pedro Pathing 3 drive wrapper using HWW poses and {@link Field} symmetry.
+ * Call {@link #update()} once per loop inside your {@code LinearOpMode}.
  */
 public final class PedroDrive {
     /** Maximum interval between {@link #turnPowerTo} calculations before the heading controllers reset. */
     static final double RESTART_AFTER_SECONDS = 0.1;
 
-    /** The Pedro follower. A {@code PedroRobot} updates it every loop; don't call {@code update()} on it yourself. */
+    /** The underlying Pedro follower. */
     public final Follower follower;
-    private final Robot robot;
+    private final Field field;
     private long lastTurnPowerNanos;
 
-    /** Constructs the drive that {@link dev.cjomaa.hww.core.PedroRobot} exposes as {@code robot.drive}. */
-    public PedroDrive(Follower follower, Robot robot) {
+    public PedroDrive(Follower follower, Field field) {
         this.follower = Objects.requireNonNull(follower, "follower");
-        this.robot = Objects.requireNonNull(robot, "robot");
+        this.field = Objects.requireNonNull(field, "field");
+    }
+
+    /** Advances localization and path following; call once per loop. */
+    public void update() {
+        follower.update();
+    }
+
+    public Pose getPose() {
+        return Pose.fromPedro(follower.pose());
+    }
+
+    public void setPose(Pose pose) {
+        follower.setPose(Objects.requireNonNull(pose, "pose").toPedro());
     }
 
     /** @return a straight path from the pose at command start to {@code end}. See {@link DrivePath#lineTo}. */
@@ -117,7 +106,7 @@ public final class PedroDrive {
      * start pose or use {@link #resetHeading()} when the robot faces away from the driver.
      */
     public TeleOpDrive fieldCentric(DoubleSupplier forward, DoubleSupplier left, DoubleSupplier counterClockwise) {
-        return new TeleOpDrive(this, forward, left, counterClockwise, true, robot.driverHeading());
+        return new TeleOpDrive(this, forward, left, counterClockwise, true, field.driverHeading());
     }
 
     /**
@@ -176,7 +165,7 @@ public final class PedroDrive {
      * field-centric driving, call this when the robot faces directly away from the driver.
      */
     public void resetHeading() {
-        follower.setHeading(Math.toRadians(robot.driverHeading()));
+        follower.setHeading(Math.toRadians(field.driverHeading()));
     }
 
     /**
@@ -211,11 +200,11 @@ public final class PedroDrive {
     }
 
     UnaryOperator<Pose> fromRedMapping() {
-        return robot::fromRed;
+        return field::fromRed;
     }
 
     UnaryOperator<Pose> fromBlueMapping() {
-        return robot::fromBlue;
+        return field::fromBlue;
     }
 
     Set<Object> requirement() {
