@@ -3,24 +3,34 @@ package dev.cjomaa.hww.core;
 import com.qualcomm.robotcore.hardware.Gamepad;
 
 /**
- * Gamepad input for one loop. {@code gamepad1} and {@code gamepad2} each expose a snapshot of buttons and
- * sticks. Press and release methods compare the snapshot to the previous loop. Rumble and LED commands go to
- * the live SDK gamepad.
+ * Gamepad input refreshed in place once per loop. Saving a reference to {@code hww.gamepad1} never
+ * freezes readings, and zero {@code Gamepad} objects are allocated per loop. Press and release
+ * methods compare this loop's snapshot to the previous loop's. Rumble and LED commands go to the live
+ * SDK gamepad.
  */
 public class SmartGamepad {
     private final Gamepad live;
-    private final Gamepad base;
-    private final Gamepad baseLast;
+    private final Gamepad base = new Gamepad();
+    private final Gamepad baseLast = new Gamepad();
 
-    /**
-     * @param live        the SDK gamepad, for rumble and lights.
-     * @param gamepad     this loop's state, a copy that won't change.
-     * @param lastGamepad last loop's state, a copy that won't change.
-     */
-    SmartGamepad(Gamepad live, Gamepad gamepad, Gamepad lastGamepad) {
+    public SmartGamepad(Gamepad live) {
         this.live = live;
-        this.base = gamepad;
-        this.baseLast = lastGamepad;
+        reset();
+    }
+
+    public void reset() {
+        base.copy(live);
+        baseLast.copy(base);
+        copyFieldsFrom(base);
+    }
+
+    public void update() {
+        baseLast.copy(base);
+        base.copy(live);
+        copyFieldsFrom(base);
+    }
+
+    private void copyFieldsFrom(Gamepad gamepad) {
         this.a = gamepad.a;
         this.b = gamepad.b;
         this.x = gamepad.x;
@@ -63,16 +73,16 @@ public class SmartGamepad {
         this.touchpadFinger2Y = gamepad.touchpad_finger_2_y;
     }
 
-    public final boolean a, b, x, y, cross, triangle, circle, square;
-    public final boolean leftBumper, rightBumper;
-    public final boolean dpadLeft, dpadRight, dpadUp, dpadDown;
-    public final boolean leftStickButton, rightStickButton;
-    public final boolean start, options, guide, back, share;
-    public final boolean touchpad, touchpadFinger1, touchpadFinger2;
+    public boolean a, b, x, y, cross, triangle, circle, square;
+    public boolean leftBumper, rightBumper;
+    public boolean dpadLeft, dpadRight, dpadUp, dpadDown;
+    public boolean leftStickButton, rightStickButton;
+    public boolean start, options, guide, back, share;
+    public boolean touchpad, touchpadFinger1, touchpadFinger2;
 
-    public final double leftTrigger, rightTrigger;
-    public final double leftStickX, leftStickY, rightStickX, rightStickY;
-    public final double touchpadFinger1X, touchpadFinger1Y, touchpadFinger2X, touchpadFinger2Y;
+    public double leftTrigger, rightTrigger;
+    public double leftStickX, leftStickY, rightStickX, rightStickY;
+    public double touchpadFinger1X, touchpadFinger1Y, touchpadFinger2X, touchpadFinger2Y;
 
     // ---------------------------------------------------------------------------------------------
     // Rumble and lights, sent to the real gamepad
