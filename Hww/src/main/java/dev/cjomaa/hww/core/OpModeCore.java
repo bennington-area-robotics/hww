@@ -79,7 +79,6 @@ public abstract class OpModeCore extends LinearOpMode {
 
     private final Scheduler scheduler = new Scheduler(this::commandFinished);
     private final HookWatchdog watchdog = new HookWatchdog();
-    HandoffDelivery.Offer incomingHandoff;
 
     /**
      * @return the last HWW opmode to enter {@link #runOpMode()}, or {@code null} before the first run. The
@@ -123,8 +122,6 @@ public abstract class OpModeCore extends LinearOpMode {
                 watchdog.stop();
             }
         }
-        // Reached only after START and normal cleanup, never after an exception or STOP in INIT.
-        robotFinished();
     }
 
     private void initialize() {
@@ -150,11 +147,6 @@ public abstract class OpModeCore extends LinearOpMode {
         Display.setCurrent(display);
         frameworkInitialize();
         robotInitialize();
-        // RobotTeleOp already considered its offer while choosing the start pose.
-        if (incomingHandoff != null) {
-            incomingHandoff.decide(this, null, null);
-            incomingHandoff = null;
-        }
         watched("onInitialize", INIT_LIMIT_MS, this::onInitialize);
     }
 
@@ -171,8 +163,7 @@ public abstract class OpModeCore extends LinearOpMode {
     /**
      * Runs one active loop. After {@link #beforeTick()}, HWW refreshes device caches, telemetry, and teleop
      * gamepads, then updates the robot and calls {@link #onTick()}. The scheduler runs before mechanism
-     * controls, so targets set by hooks or commands apply in this loop. An auto with match state enabled
-     * then samples the resulting state.
+     * controls, so targets set by hooks or commands apply in this loop.
      */
     public final void tick() {
         watched("beforeTick", HOOK_LIMIT_MS, this::beforeTick);
@@ -181,7 +172,6 @@ public abstract class OpModeCore extends LinearOpMode {
         watched("onTick", HOOK_LIMIT_MS, this::onTick);
         watched("a command", HOOK_LIMIT_MS, scheduler::update);
         hardware.updateControls();
-        robotAfterTick();
     }
 
     /**
