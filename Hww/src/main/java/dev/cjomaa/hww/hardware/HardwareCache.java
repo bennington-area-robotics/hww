@@ -3,14 +3,16 @@ package dev.cjomaa.hww.hardware;
 import org.firstinspires.ftc.robotcore.external.Supplier;
 
 /**
- * Stores one reading from a supplier. By default, invalidation immediately refreshes the value. See
- * {@link Caching.Strategy} for other refresh policies.
+ * Stores one reading from a supplier. By default, invalidation marks the value stale so the next
+ * read refreshes it once for the loop ({@link Caching.Strategy#VALID_UNTIL_INVALIDATED}). Stateful
+ * caches that must sample every loop (such as velocity unwrapping or active filters) opt into
+ * {@link Caching.Strategy#UPDATE_WHEN_INVALIDATED}.
  * @param <T> type of reading
  */
 public class HardwareCache<T> implements Caching {
     private T cachedValue;
     private boolean cacheValid = false;
-    private Strategy strategy = Strategy.UPDATE_WHEN_INVALIDATED;
+    private Strategy strategy = Strategy.VALID_UNTIL_INVALIDATED;
     private final Supplier<T> valueSupplier;
 
     /**

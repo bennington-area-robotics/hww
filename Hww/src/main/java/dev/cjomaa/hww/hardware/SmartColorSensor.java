@@ -50,7 +50,12 @@ public class SmartColorSensor extends Device implements NormalizedColorSensor, W
         this.hueFilter = hueFilter == null ? DataFilter.NONE : hueFilter;
         this.saturationFilter = saturationFilter == null ? DataFilter.NONE : saturationFilter;
         this.valueFilter = valueFilter == null ? DataFilter.NONE : valueFilter;
-        hsvCache.invalidateCache();
+        boolean filtered = this.hueFilter != DataFilter.NONE
+                || this.saturationFilter != DataFilter.NONE
+                || this.valueFilter != DataFilter.NONE;
+        hsvCache.setStrategy(filtered
+                ? Caching.Strategy.UPDATE_WHEN_INVALIDATED
+                : Caching.Strategy.VALID_UNTIL_INVALIDATED);
     }
 
     /** Applies a rolling average of {@code window} samples to each HSV channel; 0 or less turns filtering off. */

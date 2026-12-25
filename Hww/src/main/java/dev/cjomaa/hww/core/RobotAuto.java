@@ -65,6 +65,13 @@ public abstract class RobotAuto<R extends Robot> extends OpModeCore {
     }
 
     /**
+     * Constructs this opmode's robot at INIT, e.g. {@code return new MyRobot(context);}.
+     * Using a regular constructor call gives compile-time checking and IDE navigation instead of
+     * reflection.
+     */
+    protected abstract R createRobot(RobotContext context);
+
+    /**
      * @return the initial field pose for {@link #getAlliance()}, or {@code null} to retain the robot's
      * initial estimate
      */
@@ -89,8 +96,9 @@ public abstract class RobotAuto<R extends Robot> extends OpModeCore {
     @Override
     final void robotInitialize() {
         alliance = Objects.requireNonNull(alliance(), getClass().getSimpleName() + ".alliance() returned null");
-        robot = Robots.create(getClass(), RobotAuto.class,
-                new RobotContext(hardware, hardware.getHardwareMap(), display, alliance));
+        RobotContext context = new RobotContext(hardware, hardware.getHardwareMap(), display, alliance);
+        robot = Objects.requireNonNull(createRobot(context),
+                getClass().getSimpleName() + ".createRobot(context) returned null");
         Pose start = startPose();
         if (start != null) {
             robot.setPose(start);

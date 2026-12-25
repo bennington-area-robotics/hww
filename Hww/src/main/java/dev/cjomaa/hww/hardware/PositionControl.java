@@ -44,6 +44,7 @@ import java.util.function.LongSupplier;
  * }</pre>
  */
 public final class PositionControl implements Updatable {
+    private final String label;
     private final DoubleConsumer output;
     private final DoubleSupplier rawPosition;
     private final double unitsPerTick;
@@ -70,6 +71,7 @@ public final class PositionControl implements Updatable {
     private double power;
 
     private PositionControl(Builder builder) {
+        this.label = builder.devices.isEmpty() ? "PositionControl" : builder.devices.get(0).getName();
         this.output = builder.output;
         this.rawPosition = builder.rawPosition;
         this.unitsPerTick = builder.unitsPerTick;
@@ -225,11 +227,12 @@ public final class PositionControl implements Updatable {
     }
 
     /**
-     * @return the signed position error in mechanism units, or zero without a target. Continuous travel
-     * applies its hysteresis margin when selecting an equivalent target.
+     * @return the signed position error in mechanism units, or {@code Double.NaN} without a target
+     * (matching {@link HubPositionControl#getError()}). Continuous travel applies its hysteresis
+     * margin when selecting an equivalent target.
      */
     public double getError() {
-        return hasTarget ? travel.error(target, getPosition()) : 0;
+        return hasTarget ? travel.error(target, getPosition()) : Double.NaN;
     }
 
     /**
@@ -304,6 +307,16 @@ public final class PositionControl implements Updatable {
 
     public boolean isEnabled() {
         return enabled;
+    }
+
+    @Override
+    public String diagnosticSummary() {
+        String state = !enabled ? "disabled"
+                : isManual() ? String.format(java.util.Locale.US, "manual(%.2f)", manualPower)
+                        : !hasTarget ? "no target"
+                                : String.format(java.util.Locale.US, "pos=%.1f tgt=%.1f pwr=%.2f%s",
+                                        getPosition(), target, power, isBusy() ? " busy" : "");
+        return label + "[" + state + "]";
     }
 
     /** {@link Hardware} calls this once per loop; call it yourself only if the control wasn't built from Hardware. */

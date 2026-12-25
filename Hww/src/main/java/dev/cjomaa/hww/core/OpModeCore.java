@@ -169,10 +169,10 @@ public abstract class OpModeCore extends LinearOpMode {
     }
 
     /**
-     * Runs one active loop. After {@link #beforeTick()}, HWW refreshes device caches, telemetry, and teleop
-     * gamepads, then updates the robot and calls {@link #onTick()}. The scheduler runs before mechanism
-     * controls, so targets set by hooks or commands apply in this loop. An auto with match state enabled
-     * then samples the resulting state.
+     * Runs one active loop. After {@link #beforeTick()}, HWW refreshes device caches and teleop
+     * gamepads, updates the robot, calls {@link #onTick()}, steps the scheduler, updates mechanism
+     * controls, samples match state, and finally flushes telemetry so the Driver Station reflects
+     * this loop's decisions (matching {@code initTick()}).
      */
     public final void tick() {
         watched("beforeTick", HOOK_LIMIT_MS, this::beforeTick);
@@ -182,6 +182,18 @@ public abstract class OpModeCore extends LinearOpMode {
         watched("a command", HOOK_LIMIT_MS, scheduler::update);
         hardware.updateControls();
         robotAfterTick();
+        display.update();
+    }
+
+    /**
+     * Adds an "HWW Diagnostics" section to {@link #display} showing active/waiting commands and
+     * every registered mechanism control's current state (position, target, power, manual/disabled).
+     * Call once in {@link #onInitialize()} when debugging why a mechanism isn't moving.
+     */
+    protected final void showDiagnostics() {
+        Display.Section diagnostics = display.section("HWW Diagnostics");
+        diagnostics.show("Commands", scheduler::diagnosticSummary);
+        diagnostics.show("Controls", hardware::diagnosticSummary);
     }
 
     /**
@@ -240,10 +252,9 @@ public abstract class OpModeCore extends LinearOpMode {
     void frameworkInitTick() {
     }
 
-    /** Fresh readings and telemetry each loop after start. */
+    /** Fresh readings each loop after start. */
     void frameworkTick() {
         hardware.invalidateCaches();
-        display.update();
     }
 
     /** Building the robot, before {@link #onInitialize()}. */

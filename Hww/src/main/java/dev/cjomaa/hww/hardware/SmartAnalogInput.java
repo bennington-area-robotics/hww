@@ -33,7 +33,9 @@ public class SmartAnalogInput extends Device implements WrappedDevice<AnalogInpu
      */
     public void setFilter(DataFilter filter) {
         this.filter = filter == null ? DataFilter.NONE : filter;
-        voltageCache.invalidateCache();
+        voltageCache.setStrategy(this.filter != DataFilter.NONE
+                ? Caching.Strategy.UPDATE_WHEN_INVALIDATED
+                : Caching.Strategy.VALID_UNTIL_INVALIDATED);
     }
 
     /** @return the voltage after the filter set with {@link #setFilter(DataFilter)}, if any. */

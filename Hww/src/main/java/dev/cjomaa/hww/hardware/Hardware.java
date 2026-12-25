@@ -357,6 +357,18 @@ public class Hardware {
         }
     }
 
+    /** @return a one-line summary of every registered control's state, for live diagnostics. */
+    public String diagnosticSummary() {
+        List<String> parts = new ArrayList<>();
+        for (Updatable control : controls) {
+            String summary = control.diagnosticSummary();
+            if (summary != null) {
+                parts.add(summary);
+            }
+        }
+        return parts.isEmpty() ? "none" : String.join(" | ", parts);
+    }
+
     public void setCachingStrategy(Caching.Strategy strategy) {
         caches.forEach(caching -> caching.setStrategy(strategy));
     }

@@ -74,15 +74,64 @@ public class VelocityPID extends BasePIDController implements VelocityControlAlg
         return new Builder();
     }
 
-    public static class Builder extends CoefficientBuilderBase<Builder> {
+    public static class Builder {
+        private DoubleSupplier kP = () -> 0;
+        private DoubleSupplier kI = () -> 0;
+        private DoubleSupplier kD = () -> 0;
         private DoubleSupplier kV = () -> 0;
         private DoubleSupplier kS = () -> 0;
+        private Feedforward feedforward = Feedforward.NONE;
+        private double integralLimit = 1;
+        private DataFilter derivativeFilter = DataFilter.NONE;
 
         private Builder() {
         }
 
-        @Override
-        protected Builder self() {
+        /** Power per unit of error. */
+        public Builder kP(double kP) {
+            return kP(() -> kP);
+        }
+
+        public Builder kP(DoubleSupplier kP) {
+            this.kP = kP;
+            return this;
+        }
+
+        /** Power per unit of error × seconds. */
+        public Builder kI(double kI) {
+            return kI(() -> kI);
+        }
+
+        public Builder kI(DoubleSupplier kI) {
+            this.kI = kI;
+            return this;
+        }
+
+        /** Power per unit of error change per second. */
+        public Builder kD(double kD) {
+            return kD(() -> kD);
+        }
+
+        public Builder kD(DoubleSupplier kD) {
+            this.kD = kD;
+            return this;
+        }
+
+        /** Adds output from a model of the mechanism; calling more than once sums the terms. */
+        public Builder feedforward(Feedforward feedforward) {
+            this.feedforward = this.feedforward == Feedforward.NONE ? feedforward : this.feedforward.plus(feedforward);
+            return this;
+        }
+
+        /** Smooths error rate before kD is applied. */
+        public Builder derivativeFilter(DataFilter derivativeFilter) {
+            this.derivativeFilter = derivativeFilter;
+            return this;
+        }
+
+        /** Largest power the integral term may contribute, either way. Defaults to 1. */
+        public Builder integralLimit(double integralLimit) {
+            this.integralLimit = integralLimit;
             return this;
         }
 

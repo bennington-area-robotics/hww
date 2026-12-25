@@ -171,6 +171,16 @@ public final class HubPositionControl implements Updatable {
         return enabled;
     }
 
+    @Override
+    public String diagnosticSummary() {
+        String state = !enabled ? "disabled"
+                : isManual() ? String.format(java.util.Locale.US, "manual(%.2f)", manualPower)
+                        : !hasTarget ? "no target"
+                                : String.format(java.util.Locale.US, "pos=%.1f tgt=%.1f%s",
+                                        getPosition(), target, isBusy() ? " busy" : "");
+        return motor.getName() + "[" + state + "]";
+    }
+
     /** {@link Hardware} calls this once per loop; call it yourself only if the control wasn't built from Hardware. */
     @Override
     public void update() {

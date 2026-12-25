@@ -52,6 +52,7 @@ public class MyRobot extends PedroRobot {
     }
 
     public abstract static class Auto extends RobotAuto<MyRobot> {
+        @Override protected MyRobot createRobot(RobotContext context) { return new MyRobot(context); }
         @Override protected MatchStateConfig<MyRobot> matchStateConfig() { return MATCH; }
         @Override protected Pose startPose() { return robot.fromRed(new Pose(-60, 12, 0)); }
 
@@ -66,10 +67,12 @@ public class MyRobot extends PedroRobot {
     }
 
     public abstract static class Driver extends RobotTeleOp<MyRobot> {
+        @Override protected MyRobot createRobot(RobotContext context) { return new MyRobot(context); }
         @Override protected MatchStateConfig<MyRobot> matchStateConfig() { return MATCH; }
         @Override protected Pose startPose() { return new Pose(0, 0, robot.driverHeading()); }
 
         @Override protected void onInitialize() {
+            showDiagnostics();
             setDefault(robot.drive.fieldCentric(
                     () -> -gamepad1.leftStickY,
                     () -> -gamepad1.leftStickX,

@@ -41,6 +41,13 @@ public abstract class RobotTeleOp<R extends Robot> extends TeleOpCore {
     }
 
     /**
+     * Constructs this opmode's robot at INIT, e.g. {@code return new MyRobot(context);}.
+     * Using a regular constructor call gives compile-time checking and IDE navigation instead of
+     * reflection.
+     */
+    protected abstract R createRobot(RobotContext context);
+
+    /**
      * @return the initial field pose if none was restored, or {@code null} (the default) to retain the
      * robot's initial estimate
      */
@@ -69,8 +76,9 @@ public abstract class RobotTeleOp<R extends Robot> extends TeleOpCore {
     @Override
     final void robotInitialize() {
         alliance = Objects.requireNonNull(alliance(), getClass().getSimpleName() + ".alliance() returned null");
-        robot = Robots.create(getClass(), RobotTeleOp.class,
-                new RobotContext(hardware, hardware.getHardwareMap(), display, alliance));
+        RobotContext context = new RobotContext(hardware, hardware.getHardwareMap(), display, alliance);
+        robot = Objects.requireNonNull(createRobot(context),
+                getClass().getSimpleName() + ".createRobot(context) returned null");
         HandoffDelivery.Offer offer = incomingHandoff;
         incomingHandoff = null;
         MatchStateConfig<R> stateConfig = matchStateConfig();
