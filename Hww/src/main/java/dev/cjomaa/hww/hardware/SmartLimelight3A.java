@@ -39,11 +39,9 @@ public class SmartLimelight3A extends Device implements WrappedDevice<Limelight3
     private static final int MAX_PYTHON_INPUTS = 32;
 
     private final Object lock = new Object();
-    /** Null until a Limelight found over USB appears; see {@link #SmartLimelight3A(String, Supplier)}. */
     private volatile Limelight3A limelight;
     private final HardwareCache<LimelightResult> resultCache;
     private final BackgroundSender sender;
-    private Thread finder;
     private Thread pipelineKeeper;
     private volatile int requestedPipeline = -1;
     private boolean closed;
@@ -61,39 +59,6 @@ public class SmartLimelight3A extends Device implements WrappedDevice<Limelight3
         this.sender = new BackgroundSender(name);
         connect(limelight);
     }
-
-    /**
-     * Runs {@code find} on a background thread until it returns an SDK device or the wrapper closes. The
-     * device then uses the current polling settings.
-     */
-    SmartLimelight3A(String name, Supplier<Limelight3A> find) {
-        super(name);
-        this.resultCache = cache(this::readResult);
-        this.sender = new BackgroundSender(name);
-        finder = new Thread(() -> {
-            while (true) {
-                synchronized (lock) {
-                    if (closed) {
-                        return;
-                    }
-                }
-                Limelight3A found = find.get();
-                if (found != null) {
-                    connect(found);
-                    return;
-                }
-                try {
-                    Thread.sleep(FIND_INTERVAL_MS);
-                } catch (InterruptedException e) {
-                    return;
-                }
-            }
-        }, name + " finder");
-        finder.setDaemon(true);
-        finder.start();
-    }
-
-    private static final long FIND_INTERVAL_MS = 250;
 
     /** Applies the current polling rate and enabled state to the discovered device. */
     private void connect(Limelight3A found) {
@@ -484,9 +449,6 @@ public class SmartLimelight3A extends Device implements WrappedDevice<Limelight3
         sender.stop();
         synchronized (lock) {
             closed = true;
-        }
-        if (finder != null) {
-            finder.interrupt();
         }
         if (pipelineKeeper != null) {
             pipelineKeeper.interrupt();

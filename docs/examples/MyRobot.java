@@ -2,10 +2,8 @@ package org.firstinspires.ftc.teamcode;
 
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
-import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import dev.cjomaa.hww.commands.Command;
 import dev.cjomaa.hww.core.*;
-import org.firstinspires.ftc.teamcode.pedro.Constants;
 import dev.cjomaa.hww.hardware.PositionControl;
 import dev.cjomaa.hww.hardware.SmartServo;
 import dev.cjomaa.hww.hardware.Travel;
@@ -13,28 +11,26 @@ import dev.cjomaa.hww.hardware.controllers.PID;
 import dev.cjomaa.hww.hardware.gobilda.GoBilda;
 import dev.cjomaa.hww.utilities.FieldSymmetry;
 import dev.cjomaa.hww.utilities.Pose;
+import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
+import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 import static dev.cjomaa.hww.commands.Commands.*;
 
 public class MyRobot extends PedroRobot {
     private final PositionControl lift;
     private final SmartServo claw;
-    private static final MatchStateConfig<MyRobot> MATCH = MatchStateConfig.builder(MyRobot.class)
-            .pose()
-            .position("Lift", r -> r.lift)
-            .build();
 
     public MyRobot(RobotContext context) {
         super(context, Constants::create);
-        claw = hardware().controlHub().servo(2);
-        lift = hardware().expansionHub().motor(0).positionControl()
+        // Standard Robot Configuration names — visible on the Driver Station and insulated from SDK internals.
+        claw = hardware().servo("claw");
+        lift = hardware().motor("lift").positionControl()
                 .unitsPerTick(GoBilda.yellowJacket(312)
                         .spool(1.5, DistanceUnit.INCH).inchesPerTick())
                 .controller(PID.builder().kP(0.12).build())
                 .travel(Travel.clamped(0, 30))
                 .tolerance(0.25)
                 .build();
-        // Start fully lowered unless teleop restores the last measured height.
         lift.resetPosition(0);
         display().show("Height", lift::getPosition, "in");
         display().show("Pose", this::getPose);
@@ -52,7 +48,6 @@ public class MyRobot extends PedroRobot {
     }
 
     public abstract static class Auto extends RobotAuto<MyRobot> {
-        @Override protected MatchStateConfig<MyRobot> matchStateConfig() { return MATCH; }
         @Override protected Pose startPose() { return robot.fromRed(new Pose(-60, 12, 0)); }
 
         @Override protected Command routine() {
@@ -63,13 +58,24 @@ public class MyRobot extends PedroRobot {
                     robot.score(),
                     robot.drive.fromRed().lineTo(new Pose(-12, 48, 90)));
         }
+
+        @Override protected void onTick() {
+            // Explicit, readable handoff — no SDK OpModeManagerImpl listeners or policy engine needed.
+            MatchHandoff.savePose(getAlliance(), robot.getPose());
+            MatchHandoff.save("lift", robot.lift.getPosition());
+        }
     }
 
     public abstract static class Driver extends RobotTeleOp<MyRobot> {
-        @Override protected MatchStateConfig<MyRobot> matchStateConfig() { return MATCH; }
         @Override protected Pose startPose() { return new Pose(0, 0, robot.driverHeading()); }
 
         @Override protected void onInitialize() {
+            Pose handedOff = MatchHandoff.takePose(getAlliance());
+            if (handedOff != null) {
+                robot.setPose(handedOff);
+                Double liftHeight = MatchHandoff.take("lift");
+                if (liftHeight != null) robot.lift.resetPosition(liftHeight);
+            }
             setDefault(robot.drive.fieldCentric(
                     () -> -gamepad1.leftStickY,
                     () -> -gamepad1.leftStickX,
