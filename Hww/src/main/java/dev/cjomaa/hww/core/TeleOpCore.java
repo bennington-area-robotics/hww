@@ -19,46 +19,29 @@ import com.qualcomm.robotcore.hardware.Gamepad;
  */
 public abstract class TeleOpCore extends OpModeCore {
 
-    /** Driver 1's gamepad this loop: buttons, sticks, presses ({@code aPressed()}), rumble. */
+    /** Driver 1's gamepad, refreshed in place every loop: buttons, sticks, presses ({@code aPressed()}), rumble. */
     protected SmartGamepad gamepad1;
 
-    /** Driver 2's gamepad this loop. */
+    /** Driver 2's gamepad, refreshed in place every loop. */
     protected SmartGamepad gamepad2;
-
-    private final Gamepad previous1 = new Gamepad();
-    private final Gamepad previous2 = new Gamepad();
 
     @Override
     final void frameworkInitialize() {
-        // Nothing counts as pressed at INIT: start from the current state.
-        previous1.copy(sdkGamepad1());
-        previous2.copy(sdkGamepad2());
-        readGamepads();
+        // Nothing counts as pressed at INIT: SmartGamepad starts from the current state.
+        gamepad1 = new SmartGamepad(sdkGamepad1());
+        gamepad2 = new SmartGamepad(sdkGamepad2());
     }
 
     @Override
     final void frameworkInitTick() {
-        readGamepads();
+        gamepad1.update();
+        gamepad2.update();
     }
 
     @Override
     final void frameworkTick() {
-        readGamepads();
+        gamepad1.update();
+        gamepad2.update();
         super.frameworkTick();
-    }
-
-    /** Captures both gamepads and saves the current readings for next loop's press and release checks. */
-    private void readGamepads() {
-        gamepad1 = read(sdkGamepad1(), previous1);
-        gamepad2 = read(sdkGamepad2(), previous2);
-    }
-
-    static SmartGamepad read(Gamepad live, Gamepad previous) {
-        Gamepad now = new Gamepad();
-        now.copy(live);
-        Gamepad last = new Gamepad();
-        last.copy(previous);
-        previous.copy(now);
-        return new SmartGamepad(live, now, last);
     }
 }

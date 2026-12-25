@@ -67,6 +67,7 @@ public class SmartMotor extends Device implements WrappedDevice<DcMotorEx> {
         this.loop = loop != null ? loop : this::ownerLoop;
         this.rawPosition = cache(this::readRawPosition);
         this.rawVelocity = cache(this::readRawVelocity);
+        this.rawVelocity.setStrategy(Caching.Strategy.UPDATE_WHEN_INVALIDATED);
         this.encoder = new SmartEncoder(this, name, true);
     }
 

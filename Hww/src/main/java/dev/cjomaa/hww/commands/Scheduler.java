@@ -131,6 +131,15 @@ public final class Scheduler {
         return running.contains(command);
     }
 
+    /** @return a compact summary of running, waiting, and default commands for live debugging. */
+    public String diagnosticSummary() {
+        return "running=" + running.size()
+                + ", waiting=" + waiting.size()
+                + ", pending=" + pending.size()
+                + ", defaults=" + defaults.size()
+                + ", held=" + holders.size();
+    }
+
     /**
      * Registers a command to run after START whenever all its requirements are free. Replaces any default
      * that shares a requirement with it.
